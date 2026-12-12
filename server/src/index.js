@@ -4,6 +4,7 @@ import { getUniverse } from './market.js';
 import { calculateIndicators } from './indicators.js';
 import { readJson, writeJson } from './storage.js';
 import { validatePaperOrder } from './risk.js';
+import { scoreInstrument } from './strategy.js';
 
 const app = express();
 const PORT = Number(process.env.PORT || 4000);\nconst HOST = process.env.HOST || '127.0.0.1';
@@ -30,7 +31,7 @@ app.put('/api/settings', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 app.get('/api/trades', async (_req, res, next) => { try { res.json(await readJson('trades.json', [])); } catch (e) { next(e); } });
-app.get('/api/signals', async (_req, res, next) => { try { res.json(await readJson('signals.json', [])); } catch (e) { next(e); } });
+app.get('/api/signals', (_req, res) => {\n  const universe = getUniverse();\n  const signals = universe.stocks.map(scoreInstrument).sort((a, b) => b.score - a.score);\n  res.json({ source: universe.source, scoring: 'rule-based; not probability', signals });\n});
 
 app.post('/api/paper/orders', async (req, res, next) => {
   try {
