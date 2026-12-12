@@ -25,9 +25,9 @@ test('indicator snapshot exposes core indicator groups', () => {
 });
 test('risk engine calculates position size and rejects invalid long geometry', () => {
   const settings = { capital: 100000, riskPerTradePct: 0.5, maxDailyLossPct: 1.5, maxTradesPerDay: 3, maxConcurrentPositions: 2, minimumRiskReward: 1.5 };
-  const good = validatePaperOrder({ side: 'BUY', entry: 100, stopLoss: 98, target: 104 }, settings, [], []);
+  const good = validatePaperOrder({ symbol: 'TEST', side: 'BUY', entry: 100, stopLoss: 98, target: 104 }, settings, [], []);
   assert.equal(good.valid, true);
   assert.equal(good.quantity, 250);
-  const bad = validatePaperOrder({ side: 'BUY', entry: 100, stopLoss: 102, target: 105 }, settings, [], []);
+  const bad = validatePaperOrder({ symbol: 'TEST', side: 'BUY', entry: 100, stopLoss: 102, target: 105 }, settings, [], []);
   assert.equal(bad.valid, false);
 });
