@@ -7,6 +7,7 @@ import { validatePaperOrder } from './risk.js';
 import { scoreInstrument } from './strategy.js';
 import { kotakStatus, loginKotakNeo, getKotakQuotes, getKotakHistorical, getKotakInstrumentMaster } from './kotakNeo.js';
 import { getConfiguredInstruments, normalizeKotakQuote, extractKotakQuoteRows } from './market.js';
+import { refreshKotakNseMaster, searchKotakNseMaster } from './instrumentMaster.js';
 
 const app = express();
 const PORT = Number(process.env.PORT || 4000);
@@ -23,6 +24,14 @@ app.post('/api/kotak/login', async (req, res, next) => {
 app.get('/api/kotak/instruments', async (_req, res, next) => {
   try { res.json(await getKotakInstrumentMaster()); } catch (e) { next(e); }
 });
+
+app.post('/api/kotak/instruments/refresh', async (_req, res, next) => {
+  try { res.json(await refreshKotakNseMaster()); } catch (e) { next(e); }
+});
+app.get('/api/kotak/instruments/search', async (req, res, next) => {
+  try { res.json(await searchKotakNseMaster(req.query.q || '')); } catch (e) { next(e); }
+});
+
 app.post('/api/kotak/quotes', async (req, res, next) => {
   try {
     const result = await getKotakQuotes(req.body.instruments, req.body.filter || 'all');
