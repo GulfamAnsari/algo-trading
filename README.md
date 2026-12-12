@@ -5,7 +5,7 @@ Local-first React + Node.js intraday market-data and paper-trading workbench.
 ## Current safety status
 
 - **Market data source: Kotak Neo API only.** There is no generated/demo-price fallback.
-- **Trading: paper by default.** Guarded Kotak Neo MIS limit-order submission endpoints are now implemented. They remain disabled unless the server flag is explicitly enabled and the operator arms a 15-minute live session.
+- **Trading: paper by default.** Live MIS limit entries, a gated automatic signal runner, broker order reconciliation and broker-side SL-M protective-order submission are implemented as guarded capabilities. All live execution remains disabled by default and requires server opt-in plus a 15-minute arm.
 - Quotes without a valid source timestamp, valid LTP and valid OHLC are marked ineligible for signals.
 - `/api/signals` now fetches Kotak 5-minute historical candles for configured instruments, validates/sorts/deduplicates candles, calculates technical scores and requires a fresh Kotak quote before returning an executable candidate. This is a deterministic technical filter, not a validated predictive strategy.
 - Paper entries require a fresh, timestamp-validated Kotak Neo quote and use the broker LTP as the simulated fill. Paper exits are monitored while the dashboard is open; they trigger only on validated quotes crossing stop-loss or target.
@@ -66,11 +66,13 @@ Never send TOTP/MPIN to ChatGPT or store them in source control.
 - `GET /api/signals` — generates 5-minute technical candidates from Kotak historical candles and fresh live quotes; candidates are not automatically traded
 - `POST /api/paper/orders` creates a simulated entry at the verified Kotak LTP; `POST /api/paper/trades/:id/close` closes a paper trade.
 - `GET /api/live/status`, `POST /api/live/arm`, `POST /api/live/disarm` — explicit short-lived live execution gate.
+- `POST /api/live/auto/run` — runs one gated signal scan and submits at most one qualifying MIS entry; the server scheduler repeats at five-minute intervals only when both live arming and `KOTAK_NEO_AUTO_EXECUTION=true` are active.
+- `POST /api/live/reconcile` — reconciles broker order-book fills and submits an SL-M order for newly recognized filled quantity; `GET /api/live/positions` shows persisted live position/protection state.
 - `POST /api/live/orders` — manually submits a Kotak Neo MIS LIMIT order after fresh-quote and risk validation; `GET /api/live/orders` and `GET /api/live/trades` read broker books; `POST /api/live/orders/:id/cancel` requests cancellation.
 
 ### Live execution gate (not automated strategy trading)
 
-Live orders are **off by default**. To expose the guarded endpoints, set `KOTAK_NEO_LIVE_ORDERS=true` and `KOTAK_NEO_MAX_ORDER_VALUE=25000` in the private server `.env`, restart the server, authenticate, then arm with the exact phrase:
+Live orders are **off by default**. To expose the guarded endpoints, set `KOTAK_NEO_LIVE_ORDERS=true`, `KOTAK_NEO_AUTO_EXECUTION=true` (only if automatic entries are intended), and `KOTAK_NEO_MAX_ORDER_VALUE=25000` in the private server `.env`, restart the server, authenticate, then arm with the exact phrase:
 
 ```bash
 curl -X POST http://localhost:4000/api/live/arm \\
@@ -78,13 +80,13 @@ curl -X POST http://localhost:4000/api/live/arm \\
   -d '{"confirmation":"I UNDERSTAND LIVE ORDERS"}'
 ```
 
-The arm expires after 15 minutes and resets on restart. Disarm immediately with `POST /api/live/disarm`. `POST /api/live/orders` expects `{ "symbol":"RELIANCE", "side":"BUY", "stopLoss": 1400, "target": 1450 }`; entry is fetched from Kotak, position size is risk-calculated, and a limit order is submitted. The API response is only an order-submission acknowledgement, **not a fill confirmation**. Check the Kotak order book. This implementation does not yet create protective broker-side SL/target orders or reconcile fills into managed positions.
+The arm expires after 15 minutes and resets on restart. Disarm immediately with `POST /api/live/disarm`. `POST /api/live/orders` expects `{ "symbol":"RELIANCE", "side":"BUY", "stopLoss": 1400, "target": 1450 }`; entry is fetched from Kotak, position size is risk-calculated, and a limit order is submitted. The API response is only an order-submission acknowledgement, **not a fill confirmation**. Check the Kotak order book. After broker order-book reconciliation recognizes a positive filled quantity, the service submits a separate MIS SL-M order at the stored stop-loss trigger and persists the protective order ID in `live-positions.json`. It does not submit a broker-side target/OCO leg. The order-book filled-quantity mapping must be verified against the exact live Kotak account response before enabling this workflow.
 
-**Do not enable unattended real-money trading.** Automatic live entries are not enabled, the NIFTY 50 constituent universe is not automatically populated, no continuous WebSocket feed/strategy runner exists, and live positions are not yet managed or squared off by the application. The live endpoint is a guarded manual order-submission integration, not an end-to-end autonomous trading bot.
+**Do not enable unattended real-money trading.** Automatic live entries remain disabled by default and require `KOTAK_NEO_AUTO_EXECUTION=true` in addition to the short-lived live arm. The NIFTY 50 constituent universe is not automatically populated, no continuous WebSocket feed exists, target exits/OCO cancellation are not automated, and positions are not automatically squared off. The scheduler runs in-process and stops when the Node process stops. The live endpoint is a guarded manual order-submission integration, not an end-to-end autonomous trading bot.
 
 ## Production blockers before real-money use
 
-This repository is not certified production-ready. It still needs a new-feed WebSocket client and binary decoder, reconnect/heartbeat/subscription tests, instrument-master downloader/parser with versioning, market calendar and candle aggregation, multi-timeframe data validation, persistent database and migrations, authentication/authorization, CSRF/rate limiting, audit logging, backups, observability, load/failure testing, strategy backtests with realistic costs/slippage, broker order lifecycle reconciliation, idempotency, kill switch, static-IP setup, and regulatory/broker review. Live order placement must not be enabled until those are completed and independently tested.
+This repository is not certified production-ready. It still needs a new-feed WebSocket client and binary decoder, reconnect/heartbeat/subscription tests, instrument-master downloader/parser with versioning, market calendar and candle aggregation, multi-timeframe data validation, persistent database and migrations, authentication/authorization, CSRF/rate limiting, audit logging, backups, observability, load/failure testing, strategy backtests with realistic costs/slippage, broker order lifecycle field verification, robust idempotency/restart recovery for in-flight SL-M submissions, target/OCO management, kill switch, static-IP setup, and regulatory/broker review. Live order placement must not be enabled until those are completed and independently tested.
 
 ## Official references
 
