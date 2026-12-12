@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 import './styles.css';
 
@@ -34,6 +34,7 @@ export default function App() {
   const [liveConfirmation, setLiveConfirmation] = useState('');
   const [strategyBusy, setStrategyBusy] = useState(false);
   const [strategyMessage, setStrategyMessage] = useState('');
+  const lastSignalFetchRef = useRef(0);
   const [universeBusy, setUniverseBusy] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -47,8 +48,11 @@ export default function App() {
       if (s.authenticated) {
         const m = await api.universe();
         setMarket(m);
-        try { const signalData = await api.signals(); setSignals(signalData.signals || []); setSignalUpdatedAt(signalData.generatedAt || new Date().toISOString()); }
-        catch (signalError) { setSignals([]); setSignalUpdatedAt(null); console.warn('Signal generation unavailable:', signalError.message); }
+        if (Date.now() - lastSignalFetchRef.current >= 5 * 60 * 1000) {
+          lastSignalFetchRef.current = Date.now();
+          try { const signalData = await api.signals(); setSignals(signalData.signals || []); setSignalUpdatedAt(signalData.generatedAt || new Date().toISOString()); }
+          catch (signalError) { setSignals([]); setSignalUpdatedAt(null); console.warn('Signal generation unavailable:', signalError.message); }
+        }
         try { await api.monitorPaper(); } catch (monitorError) { console.warn('Paper monitor skipped:', monitorError.message); }
         setTrades(await api.trades());
         setLastRefresh(new Date().toISOString());
@@ -150,7 +154,7 @@ export default function App() {
       <div className="sidebar-bottom"><div className="risk-mini"><div className="risk-mini-head">◉ Data integrity <span>STRICT</span></div><p>Unverified, stale or missing timestamps are blocked from signal use.</p></div></div>
     </aside>
     <main className="main">
-      <header className="topbar"><div><span className="eyebrow">INDIA · KOTAK NEO</span><h1>Market data monitor</h1></div><div className="top-actions"><div className="feed-status"><i/> KOTAK NEO API ONLY</div><button className="icon-btn" onClick={refresh} disabled={loading}>{loading ? '…' : '↻'}</button><div className="date-label">PAPER ONLY</div></div></header>
+      <header className="topbar"><div><span className="eyebrow">INDIA · KOTAK NEO</span><h1>Market data monitor</h1></div><div className="top-actions"><div className="feed-status"><i/> KOTAK NEO API ONLY</div><button className="icon-btn" onClick={refresh} disabled={loading}>{loading ? '…' : '↻'}</button><div className="date-label">{tradingConfig?.session?.running ? tradingConfig.session.mode + " MODE" : "ENGINE STOPPED"}</div></div></header>
       <div className="warning-banner"><b>LIVE DATA MODE</b><span>Only Kotak Neo API responses are displayed. Quotes are not assumed fresh merely because the REST request succeeded. Strategy mode is selected below; live execution requires explicit server-side enablement and arming.</span></div>
       {error && <div className="alert error">{error}<button onClick={() => setError('')}>Dismiss</button></div>}
       <section className="stats-grid">
@@ -204,7 +208,7 @@ export default function App() {
       </section>
 
       <section className="panel">
-        <div className="panel-heading"><div><h2>Start paper trade</h2><p>Entry price is fetched from Kotak Neo and must pass source-timestamp validation. No broker order is sent.</p></div><span className="tag green">SIMULATED ONLY</span></div>
+        <div className="panel-heading"><div><h2>Manual paper trade</h2><p>Entry price is fetched from Kotak Neo and must pass source-timestamp validation. No broker order is sent.</p></div><span className="tag green">SIMULATED ONLY</span></div>
         <form onSubmit={createPaperTrade}>
           <div className="form-row">
             <label>Instrument<select value={paperSymbol} onChange={e => setPaperSymbol(e.target.value)} required><option value="">Select configured instrument</option>{(market?.instruments || []).map(item => <option key={item.symbol} value={item.symbol}>{item.symbol}</option>)}</select></label>
