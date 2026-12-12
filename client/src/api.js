@@ -30,5 +30,6 @@ export const api = {
   signals: () => request('/api/signals'),
   settings: () => request('/api/settings'),
   createOrder: payload => request('/api/paper/orders', { method: 'POST', body: JSON.stringify(payload) }),
+  monitorPaper: () => request('/api/paper/monitor', { method: 'POST' }),
   closeTrade: (id, exitPrice) => request('/api/paper/trades/' + encodeURIComponent(id) + '/close', { method: 'POST', body: JSON.stringify({ exitPrice }) })
 };
