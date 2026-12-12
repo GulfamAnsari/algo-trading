@@ -8,7 +8,7 @@ This is the initial foundation. The application defaults to **demo market data**
 
 ## Requirements
 
-- Node.js 20+
+- Node.js 20.19+ (or 22.12+)
 - npm 10+
 
 ## Run locally
@@ -16,6 +16,12 @@ This is the initial foundation. The application defaults to **demo market data**
 ```bash
 npm install
 npm run dev
+```
+
+Run the backend unit tests:
+
+```bash
+npm test
 ```
 
 The Vite frontend runs at http://localhost:5173 and the API runs at http://localhost:4000.
