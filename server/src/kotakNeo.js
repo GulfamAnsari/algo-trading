@@ -76,7 +76,7 @@ export async function getKotakHistorical({ exchange = 'nse_cm', token, fromDate,
   if (!allowed.has(interval)) throw new Error('Unsupported interval. Use 1min, 3min, 5min, 10min, 15min, 30min, 60min, D or W.');
   const days = Math.ceil((Date.parse(toDate) - Date.parse(fromDate)) / 86400000);
   if (days < 0) throw new Error('toDate must be on or after fromDate.');
-  const maxDays = ['1min','3min','5min'].includes(interval) ? 30 : ['10min','15min'].includes(interval) ? 60 : 180;
+  const maxDays = ['1min','3min','5min'].includes(interval) ? 30 : ['10min','15min'].includes(interval) ? 60 : ['30min','60min'].includes(interval) ? 90 : 180;
   if (days > maxDays) throw new Error(`Date range exceeds Kotak Neo's ${maxDays}-day limit for ${interval} candles.`);
   const query = new URLSearchParams({ neosymbol: `${exchange}|${token}`, fromdate: fromDate, todate: toDate, interval });
   return neoGet(`market-data/1.0/historical/details?${query.toString()}`);
