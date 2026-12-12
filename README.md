@@ -7,7 +7,9 @@ Local-first React + Node.js intraday market-data and paper-trading workbench.
 - **Market data source: Kotak Neo API only.** There is no generated/demo-price fallback.
 - **Trading: paper only.** Broker order placement is not implemented and live trading is disabled.
 - Quotes without a valid source timestamp, valid LTP and valid OHLC are marked ineligible for signals.
-- Signal generation returns HTTP 503 until verified timestamped data and candle/session handling are implemented.
+- Signal generation remains blocked until historical candle ingestion, live-feed validation and backtesting are complete.
+- Paper entries require a fresh, timestamp-validated Kotak Neo quote and use the broker LTP as the simulated fill. Paper exits are monitored while the dashboard is open; they trigger only on validated quotes crossing stop-loss or target.
+- The NSE cash scrip master can be refreshed from Kotak Neo and searched in the dashboard. Search results expose the exact `pSymbol` / `neoSymbol` needed in the local watchlist configuration.
 - JSON persistence is for local development and single-process use, not a multi-instance production database.
 
 ## Run
@@ -54,12 +56,15 @@ Never send TOTP/MPIN to ChatGPT or store them in source control.
 - `GET /api/kotak/status`
 - `POST /api/kotak/login`
 - `GET /api/kotak/instruments`
+- `POST /api/kotak/instruments/refresh` — downloads and stores the current NSE cash scrip master
+- `GET /api/kotak/instruments/search?q=RELIANCE` — searches the cached master
+- `POST /api/paper/monitor` — checks open paper trades for stop-loss/target exits using fresh Kotak quotes
 - `POST /api/kotak/quotes` — returns normalized Kotak quotes with source-time/freshness validation
 - `POST /api/kotak/historical` — normalizes Kotak's positional OHLCV candle rows
 - `GET /api/market/universe` — only instruments explicitly configured from the scrip master
 - `GET /api/market/:symbol`
 - `GET /api/signals` — deliberately disabled until timestamped live/historical data is validated
-- Paper order and trade endpoints remain paper-only
+- `POST /api/paper/orders` creates a simulated entry at the verified Kotak LTP; `POST /api/paper/trades/:id/close` closes a paper trade. Both remain paper-only.
 
 ## Production blockers before real-money use
 
