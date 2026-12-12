@@ -128,7 +128,61 @@ app.get('/api/market/:symbol', async (req, res, next) => {
     res.json({ provider: 'KOTAK_NEO', ...instrument, quote, indicators: null, signalEligible: quote.tradableForSignals });
   } catch (e) { next(e); }
 });
-app.get('/api/signals', (_req, res) => res.status(503).json({ error: 'Signals are disabled until verified, timestamped Kotak historical candles and live quote freshness are available. No demo or stale data is scored.', signals: [], provider: 'KOTAK_NEO' }));
+app.get('/api/signals', async (_req, res, next) => {
+  try {
+    const instruments = getConfiguredInstruments();
+    if (!instruments.length) return res.status(503).json({ error: 'Configure instruments from Kotak scrip master first.', signals: [], provider: 'KOTAK_NEO' });
+    const now = new Date();
+    const toDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+    const from = new Date(now.getTime() - 8 * 86400000);
+    const fromDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(from);
+    const output = [];
+    const failures = [];
+    for (let offset = 0; offset < instruments.length; offset += 5) {
+      const batch = instruments.slice(offset, offset + 5);
+      const results = await Promise.all(batch.map(async instrument => {
+        try {
+          const token = instrument.neoSymbol.split('|')[1];
+          const response = await getKotakHistorical({ exchange: 'nse_cm', token, fromDate, toDate, interval: '5min' });
+          const rows = response?.data?.candles;
+          if (!Array.isArray(rows)) throw new Error('No historical candles returned.');
+          const candles = rows.map(row => {
+            if (!Array.isArray(row) || row.length < 6) return null;
+            const [time, open, high, low, close, volume] = row;
+            const values = [open, high, low, close, volume].map(Number);
+            if (!time || !values.every(Number.isFinite) || values[0] <= 0 || values[1] < Math.max(values[0], values[2], values[3]) || values[2] > Math.min(values[0], values[3]) || values[4] < 0) return null;
+            return { time, open: values[0], high: values[1], low: values[2], close: values[3], volume: values[4] };
+          }).filter(Boolean);
+          if (candles.length < 50) return { symbol: instrument.symbol, side: 'NEUTRAL', score: 0, executable: false, label: 'INSUFFICIENT VALIDATED CANDLES', candleCount: candles.length, reasons: [] };
+          const scored = scoreInstrument({ ...instrument, candles });
+          return { ...scored, candleCount: candles.length, timeframe: '5min', dataSource: 'KOTAK_NEO_HISTORICAL' };
+        } catch (error) {
+          failures.push({ symbol: instrument.symbol, error: error.message });
+          return { symbol: instrument.symbol, side: 'NEUTRAL', score: 0, executable: false, label: 'DATA UNAVAILABLE', reasons: [] };
+        }
+      }));
+      output.push(...results);
+    }
+    const candidates = output.filter(signal => signal.executable && signal.score >= 80);
+    let quotes = [];
+    try {
+      const response = await getKotakQuotes(instruments.map(item => item.neoSymbol), 'all');
+      quotes = extractKotakQuoteRows(response).map(row => normalizeKotakQuote(row));
+    } catch (error) {
+      return res.status(502).json({ error: 'Could not validate live quotes; signals are not executable.', detail: error.message, signals: [], provider: 'KOTAK_NEO' });
+    }
+    const signals = candidates.map(signal => {
+      const instrument = instruments.find(item => item.symbol === signal.symbol);
+      const quote = quotes.find(item => item.instrumentToken === instrument?.neoSymbol.split('|')[1] || item.symbol === signal.symbol);
+      if (!quote?.tradableForSignals) return { ...signal, executable: false, label: 'BLOCKED: QUOTE NOT FRESH', quoteQuality: quote?.dataQuality || 'MISSING' };
+      const direction = signal.side === 'LONG' ? 1 : -1;
+      const atrDistance = Math.abs(signal.entryReference - signal.stopLossReference);
+      const entry = quote.ltp;
+      return { ...signal, side: signal.side, orderSide: direction > 0 ? 'BUY' : 'SELL', entryReference: entry, stopLossReference: Number((entry - direction * atrDistance).toFixed(2)), targetReference: Number((entry + direction * atrDistance * 1.6667).toFixed(2)), quoteTimestamp: quote.sourceTimestamp, quoteQuality: quote.dataQuality, executable: true };
+    });
+    res.json({ provider: 'KOTAK_NEO', timeframe: '5min', generatedAt: new Date().toISOString(), count: signals.length, signals: signals.sort((a,b) => b.score-a.score), rejected: output.filter(item => !item.executable), failures });
+  } catch (e) { next(e); }
+});
 app.get('/api/settings', async (_req, res, next) => { try { res.json(await readJson('settings.json', {})); } catch (e) { next(e); } });
 app.put('/api/settings', async (req, res, next) => {
   try {
