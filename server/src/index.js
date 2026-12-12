@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import { getUniverse } from './market.js';
@@ -5,6 +6,7 @@ import { calculateIndicators } from './indicators.js';
 import { readJson, writeJson } from './storage.js';
 import { validatePaperOrder } from './risk.js';
 import { scoreInstrument } from './strategy.js';
+import { kotakStatus, loginKotakNeo, getKotakQuotes, getKotakHistorical, getKotakInstrumentMaster } from './kotakNeo.js';
 
 const app = express();
 const PORT = Number(process.env.PORT || 4000);
@@ -22,6 +24,23 @@ app.use(cors());
 app.use(express.json({ limit: '1mb' }));
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, app: 'algo-trading-workbench', mode: 'paper', liveTradingEnabled: false }));
+app.get('/api/kotak/status', (_req, res) => res.json(kotakStatus()));
+app.post('/api/kotak/login', async (req, res, next) => {
+  try {
+    const result = await loginKotakNeo({ totp: req.body.totp, mpin: req.body.mpin });
+    res.json(result);
+  } catch (e) { next(e); }
+});
+app.get('/api/kotak/instruments', async (_req, res, next) => {
+  try { res.json(await getKotakInstrumentMaster()); } catch (e) { next(e); }
+});
+app.post('/api/kotak/quotes', async (req, res, next) => {
+  try { res.json(await getKotakQuotes(req.body.instruments, req.body.filter || 'all')); } catch (e) { next(e); }
+});
+app.post('/api/kotak/historical', async (req, res, next) => {
+  try { res.json(await getKotakHistorical(req.body)); } catch (e) { next(e); }
+});
+
 app.get('/api/market/universe', async (_req, res, next) => {
   try {
     const universe = await getMarketUniverse();
