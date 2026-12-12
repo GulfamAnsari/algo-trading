@@ -97,7 +97,7 @@ export async function refreshNiftyUniverses() {
       body = await response.text();
     } finally { clearTimeout(timeout); }
     const rows = csvRows(body);
-    const headers = (rows[0] || []).map(value => value.replace(/^\\uFEFF/, '').trim());
+    const headers = (rows[0] || []).map(value => value.replace(/^\uFEFF/, '').trim());
     const column = name => headers.findIndex(value => value.toLowerCase() === name.toLowerCase());
     const symbolCol = column('Symbol'), nameCol = column('Company Name'), sectorCol = column('Industry');
     if (symbolCol < 0) throw new Error(`${universe} CSV is missing its Symbol column.`);
