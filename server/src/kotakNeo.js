@@ -65,10 +65,11 @@ export async function getKotakQuotes(instruments, filter = 'all') {
   if (!Array.isArray(instruments) || !instruments.length) throw new Error('Provide at least one instrument as exchange|token or exchange|index name.');
   const query = instruments.map(x => String(x).trim()).join(',');
   if (query.length > 1800) throw new Error('Quote request is too large; split it into smaller batches.');
-  const safeQuery = query.replaceAll(' ', '%20');\n  const path = `script-details/1.0/quotes/neosymbol/${safeQuery}/${encodeURIComponent(filter)}`;
+  const safeQuery = query.replaceAll(' ', '%20');
+  const path = `script-details/1.0/quotes/neosymbol/${safeQuery}/${encodeURIComponent(filter)}`;
   return neoGet(path);
 }
-export async function getKotakHistorical({ exchange = 'nse_cm', token, fromDate, toDate, interval = '5minute' }) {
+export async function getKotakHistorical({ exchange = 'nse_cm', token, fromDate, toDate, interval = '5min' }) {
   if (!token || !fromDate || !toDate) throw new Error('token, fromDate and toDate are required.');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fromDate) || !/^\d{4}-\d{2}-\d{2}$/.test(toDate)) throw new Error('Dates must use YYYY-MM-DD.');
   const allowed = new Set(['1min','3min','5min','10min','15min','30min','60min','D','W']);
