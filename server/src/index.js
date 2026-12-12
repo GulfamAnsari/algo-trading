@@ -11,7 +11,7 @@ import { refreshKotakNseMaster, searchKotakNseMaster } from './instrumentMaster.
 import { armLiveTrading, disarmLiveTrading, liveTradingStatus, requireLiveTradingArmed } from './liveGate.js';
 
 const parseCandleEpoch = value => {
-  if (typeof value === 'number' || /^\\d+(\\.\\d+)?$/.test(String(value ?? '').trim())) {
+  if (typeof value === 'number' || /^\d+(\.\d+)?$/.test(String(value ?? '').trim())) {
     const numeric = Number(value);
     const date = new Date(numeric < 1e11 ? numeric * 1000 : numeric);
     return Number.isFinite(date.getTime()) ? date.getTime() : null;
