@@ -5,7 +5,7 @@ import { calculateIndicators } from './indicators.js';
 import { readJson, writeJson } from './storage.js';
 import { validatePaperOrder } from './risk.js';
 import { scoreInstrument } from './strategy.js';
-import { kotakStatus, loginKotakNeo, getKotakQuotes, getKotakHistorical, getKotakInstrumentMaster, placeKotakOrder, getKotakOrderBook, getKotakTradeBook, cancelKotakOrder } from './kotakNeo.js';
+import { kotakStatus, loginKotakNeo, getKotakQuotes, getKotakHistorical, getKotakInstrumentMaster, placeKotakOrder, placeKotakStopMarketOrder, getKotakOrderBook, getKotakTradeBook, cancelKotakOrder } from './kotakNeo.js';
 import { getConfiguredInstruments, normalizeKotakQuote, extractKotakQuoteRows } from './market.js';
 import { refreshKotakNseMaster, searchKotakNseMaster } from './instrumentMaster.js';
 import { armLiveTrading, disarmLiveTrading, liveTradingStatus, requireLiveTradingArmed } from './liveGate.js';
@@ -71,6 +71,82 @@ app.post('/api/live/orders', async (req, res, next) => {
     res.status(202).json({ submitted: true, brokerOrderId: placed.orderId, symbol, quantity: risk.quantity, limitPrice, risk, warning: 'Order submitted; verify final fill state in the Kotak order book before assuming a position exists.' });
   } catch (e) { next(e); }
 });
+app.get('/api/live/positions', async (_req, res, next) => {
+  try { requireLiveTradingArmed(); res.json(await readJson('live-positions.json', [])); } catch (e) { next(e); }
+});
+
+// Reconcile broker-confirmed fills and attach a broker-side SL-M order for every newly filled quantity.
+// This route deliberately fails closed if Kotak's order book does not expose a recognized filled-quantity field.
+app.post('/api/live/reconcile', async (_req, res, next) => {
+  try {
+    requireLiveTradingArmed();
+    const [book, storedOrders, positions] = await Promise.all([
+      getKotakOrderBook(), readJson('orders.json', []), readJson('live-positions.json', [])
+    ]);
+    const rows = Array.isArray(book) ? book : Array.isArray(book?.data) ? book.data : Array.isArray(book?.data?.data) ? book.data.data : [];
+    const actions = [];
+    for (const order of storedOrders.filter(item => item.source === 'KOTAK_NEO' && item.brokerOrderId && ['LIVE_LIMIT', 'LIVE_SIGNAL_ENTRY'].includes(item.type))) {
+      const broker = rows.find(row => String(row.nOrdNo || row.orderNo || row.order_id || '') === String(order.brokerOrderId));
+      if (!broker) { actions.push({ brokerOrderId: order.brokerOrderId, status: 'NOT_FOUND_IN_ORDERBOOK' }); continue; }
+      const status = String(broker.ordSt || broker.orderStatus || broker.status || '').toLowerCase();
+      const filledRaw = broker.fldQty ?? broker.filledQty ?? broker.flQty ?? broker.fillshares;
+      const filledQty = Number(filledRaw);
+      if (!Number.isSafeInteger(filledQty) || filledQty <= 0) {
+        actions.push({ brokerOrderId: order.brokerOrderId, status: status || 'UNKNOWN', protection: 'WAITING_FOR_RECOGNIZED_FILLED_QUANTITY' });
+        continue;
+      }
+      if (['rejected', 'cancelled', 'canceled'].some(value => status.includes(value))) {
+        order.status = status.toUpperCase();
+        actions.push({ brokerOrderId: order.brokerOrderId, status: order.status });
+        continue;
+      }
+      const position = positions.find(item => item.entryOrderId === String(order.brokerOrderId));
+      const protectedQty = Number(position?.protectedQuantity || 0);
+      if (filledQty <= protectedQty) {
+        actions.push({ brokerOrderId: order.brokerOrderId, filledQty, protectedQty, protection: 'UP_TO_DATE' });
+        continue;
+      }
+      const instrument = getConfiguredInstruments().find(item => item.symbol === order.symbol);
+      if (!instrument) { actions.push({ brokerOrderId: order.brokerOrderId, error: 'Instrument mapping missing; no stop submitted.' }); continue; }
+      const master = await searchKotakNseMaster(order.symbol);
+      const matched = master.results.find(item => item.symbol === order.symbol);
+      if (!matched) { actions.push({ brokerOrderId: order.brokerOrderId, error: 'Scrip master mapping missing; no stop submitted.' }); continue; }
+      const stop = Number(order.stopLoss);
+      if (!Number.isFinite(stop) || stop <= 0) { actions.push({ brokerOrderId: order.brokerOrderId, error: 'Stored stop-loss is invalid; no stop submitted.' }); continue; }
+      const positionRecord = position || {
+        id: crypto.randomUUID(), symbol: order.symbol, entrySide: order.side, entryOrderId: String(order.brokerOrderId),
+        entryPrice: Number(broker.avgPrc || order.limitPrice || 0), stopLoss: stop, target: Number(order.target || 0),
+        filledQuantity: 0, protectedQuantity: 0, protectiveOrders: [], status: 'OPEN', createdAt: new Date().toISOString()
+      };
+      // Persist intent before contacting Kotak. A crash in this window is surfaced for manual reconciliation, not blindly retried.
+      positionRecord.protectionState = 'SUBMITTING';
+      positionRecord.updatedAt = new Date().toISOString();
+      if (!positions.some(item => item.entryOrderId === positionRecord.entryOrderId)) positions.unshift(positionRecord);
+      await writeJson('live-positions.json', positions);
+      try {
+        const stopSide = order.side === 'BUY' ? 'SELL' : 'BUY';
+        const stopOrder = await placeKotakStopMarketOrder({ tradingSymbol: matched.tradingSymbol, side: stopSide, quantity: filledQty - protectedQty, triggerPrice: stop });
+        positionRecord.protectiveOrders.push({ brokerOrderId: stopOrder.orderId, quantity: filledQty - protectedQty, triggerPrice: stop, status: 'SUBMITTED', createdAt: new Date().toISOString() });
+        positionRecord.protectedQuantity = filledQty;
+        positionRecord.filledQuantity = filledQty;
+        positionRecord.protectionState = 'SUBMITTED';
+        positionRecord.updatedAt = new Date().toISOString();
+        order.status = status.toUpperCase() || 'PARTIALLY_FILLED';
+        await writeJson('live-positions.json', positions);
+        await writeJson('orders.json', storedOrders);
+        actions.push({ brokerOrderId: order.brokerOrderId, filledQty, protectedQty: filledQty, protectiveStopOrderId: stopOrder.orderId, protection: 'SL_M_SUBMITTED' });
+      } catch (error) {
+        positionRecord.protectionState = 'SUBMISSION_FAILED';
+        positionRecord.protectionError = error.message;
+        positionRecord.updatedAt = new Date().toISOString();
+        await writeJson('live-positions.json', positions);
+        actions.push({ brokerOrderId: order.brokerOrderId, filledQty, error: error.message, protection: 'FAILED_MANUAL_INTERVENTION_REQUIRED' });
+      }
+    }
+    res.json({ reconciled: true, actions, positions: positions.length, warning: 'SL-M submission acknowledgement is not proof of broker acceptance or a live protective stop. Verify each protective order in Kotak order book immediately.' });
+  } catch (e) { next(e); }
+});
+
 app.post('/api/live/orders/:id/cancel', async (req, res, next) => {
   try { requireLiveTradingArmed(); res.json(await cancelKotakOrder(req.params.id)); } catch (e) { next(e); }
 });
