@@ -11,7 +11,7 @@ function Stat({ label, value, detail, icon: Icon, tone = '' }) {
 
 function App() {
   const [universe, setUniverse] = useState({ stocks: [], indices: [], source: 'Loading demo feed…' });
-  const [trades, setTrades] = useState([]);
+  const [trades, setTrades] = useState([]);\n  const [signals, setSignals] = useState([]);
   const [selected, setSelected] = useState('RELIANCE');
   const [detail, setDetail] = useState(null);
   const [tab, setTab] = useState('overview');
@@ -100,7 +100,7 @@ function App() {
         <TradeTable trades={openTrades} onClose={closeTrade}/>
       </>}
 
-      {tab === 'markets' && <section className="panel"><div className="panel-heading"><div><h2>Instrument universe</h2><p>Liquid NIFTY names and key indices · demo feed</p></div><div className="search-box"><Search size={15}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search symbol or sector"/></div></div><div className="table-wrap"><table><thead><tr><th>INSTRUMENT</th><th>TYPE / SECTOR</th><th>LAST (DEMO)</th><th>CHANGE</th><th>RSI</th><th>VWAP</th></tr></thead><tbody>{filtered.map(item => { const d = item.candles, last = d.at(-1), prev = d.at(-2), delta = last.close - prev.close; return <tr key={item.symbol} onClick={() => { setSelected(item.symbol); setTab('overview'); }}><td><b>{item.symbol}</b></td><td>{item.sector}</td><td>{money(last.close)}</td><td className={delta >= 0 ? 'positive' : 'negative'}>{delta >= 0 ? '+' : ''}{num(delta)}</td><td>—</td><td>—</td></tr>; })}</tbody></table></div></section>}
+      {tab === 'markets' && <section className="panel"><div className="panel-heading"><div><h2>Instrument universe</h2><p>Liquid NIFTY names and key indices · demo feed</p></div><div className="search-box"><Search size={15}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search symbol or sector"/></div></div><div className="table-wrap"><table><thead><tr><th>INSTRUMENT</th><th>TYPE / SECTOR</th><th>LAST (DEMO)</th><th>CHANGE</th><th>BIAS</th><th>SCORE</th><th>RSI</th></tr></thead><tbody>{filtered.map(item => { const d = item.candles, last = d.at(-1), prev = d.at(-2), delta = last.close - prev.close; return <tr key={item.symbol} onClick={() => { setSelected(item.symbol); setTab('overview'); }}><td><b>{item.symbol}</b></td><td>{item.sector}</td><td>{money(last.close)}</td><td className={delta >= 0 ? 'positive' : 'negative'}>{delta >= 0 ? '+' : ''}{num(delta)}</td><td className={signals.find(s => s.symbol === item.symbol)?.side === 'LONG' ? 'positive' : signals.find(s => s.symbol === item.symbol)?.side === 'SHORT' ? 'negative' : ''}>{signals.find(s => s.symbol === item.symbol)?.side || '—'}</td><td>{signals.find(s => s.symbol === item.symbol)?.score ?? '—'}/100</td><td>{num(signals.find(s => s.symbol === item.symbol)?.indicators?.rsi14)}</td></tr>; })}</tbody></table></div></section>}
 
       {tab === 'paper' && <section className="panel"><div className="panel-heading"><div><h2>Trade ledger</h2><p>All paper trades · no broker connection</p></div><span className="tag green">{trades.length} RECORDS</span></div><TradeTable trades={trades} onClose={closeTrade} showAll/></section>}
 
