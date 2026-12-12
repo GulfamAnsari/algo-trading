@@ -111,11 +111,19 @@ app.post('/api/live/reconcile', async (_req, res, next) => {
       const master = await searchKotakNseMaster(order.symbol);
       const matched = master.results.find(item => item.symbol === order.symbol);
       if (!matched) { actions.push({ brokerOrderId: order.brokerOrderId, error: 'Scrip master mapping missing; no stop submitted.' }); continue; }
-      const stop = Number(order.stopLoss);
+      const averageFillPrice = Number(broker.avgPrc || order.limitPrice || 0);
+      if (!position && Number(order.stopLossPct) > 0 && averageFillPrice > 0) {
+        const direction = order.side === 'BUY' ? 1 : -1;
+        const distance = averageFillPrice * Number(order.stopLossPct) / 100;
+        order.stopLoss = Number((averageFillPrice - direction * distance).toFixed(2));
+        order.target = Number((averageFillPrice + direction * distance * 1.5).toFixed(2));
+        await writeJson('orders.json', storedOrders);
+      }
+      const stop = Number(position?.stopLoss || order.stopLoss);
       if (!Number.isFinite(stop) || stop <= 0) { actions.push({ brokerOrderId: order.brokerOrderId, error: 'Stored stop-loss is invalid; no stop submitted.' }); continue; }
       const positionRecord = position || {
         id: crypto.randomUUID(), symbol: order.symbol, entrySide: order.side, entryOrderId: String(order.brokerOrderId),
-        entryPrice: Number(broker.avgPrc || order.limitPrice || 0), stopLoss: stop, target: Number(order.target || 0),
+        entryPrice: averageFillPrice, stopLoss: stop, target: Number(order.target || 0),
         filledQuantity: 0, protectedQuantity: 0, protectiveOrders: [], status: 'OPEN', createdAt: new Date().toISOString()
       };
       // Persist intent before contacting Kotak. A crash in this window is surfaced for manual reconciliation, not blindly retried.
@@ -199,7 +207,7 @@ async function executeGeneratedLiveSignals() {
       id: crypto.randomUUID(), brokerOrderId: placed.orderId, symbol: signal.symbol, side,
       type: 'LIVE_SIGNAL_ENTRY', status: 'SUBMITTED', quantity: risk.quantity, limitPrice,
       stopLoss, target, signalScore: signal.score, signalGeneratedAt: payload.generatedAt,
-      quoteTimestamp: signal.quoteTimestamp, createdAt: now, source: 'KOTAK_NEO'
+      quoteTimestamp: signal.quoteTimestamp, stopLossPct: Number(session.stopLossPct), createdAt: now, source: 'KOTAK_NEO'
     });
     await writeJson('orders.json', orders);
     submitted.push({ symbol: signal.symbol, side, brokerOrderId: placed.orderId, quantity: risk.quantity, limitPrice, stopLoss, target, score: signal.score });
