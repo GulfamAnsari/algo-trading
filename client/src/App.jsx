@@ -97,10 +97,11 @@ export default function App() {
   const startStrategy = async () => {
     setStrategyBusy(true); setStrategyMessage('');
     let armedHere = false;
+    let armedStatus = null;
     try {
-      if (tradingMode === 'LIVE') { await api.armLive(liveConfirmation); armedHere = true; }
+      if (tradingMode === 'LIVE') { armedStatus = await api.armLive(liveConfirmation); armedHere = true; }
       const result = await api.startTrading({ mode: tradingMode, universe: selectedUniverse, stopLossPct: Number(stopLossPct) });
-      setTradingConfig(current => ({ ...current, session: result.session }));
+      setTradingConfig(current => ({ ...current, session: result.session, live: armedStatus || current?.live }));
       setStrategyMessage(result.message);
       setLiveConfirmation('');
     } catch (e) {
