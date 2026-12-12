@@ -143,7 +143,7 @@ export default function App() {
             <label>Stop-loss<input type="number" step="0.05" min="0.01" value={paperStopLoss} onChange={e => setPaperStopLoss(e.target.value)} required /></label>
             <label>Target<input type="number" step="0.05" min="0.01" value={paperTarget} onChange={e => setPaperTarget(e.target.value)} required /></label>
           </div>
-          <button className="primary-button" disabled={paperBusy || !status?.authenticated || !market?.signalEligible}>{paperBusy ? "Creating paper trade..." : "Open paper trade at verified LTP"}</button>
+          <button className="primary-button" disabled={paperBusy || !status?.authenticated || !market?.instruments?.find(item => item.symbol === paperSymbol)?.quote?.tradableForSignals}>{paperBusy ? "Creating paper trade..." : "Open paper trade at verified LTP"}</button>
         </form>
         {paperMessage && <div className="meta-line">{paperMessage}</div>}
       </section>
