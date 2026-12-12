@@ -5,7 +5,7 @@ Local-first React + Node.js intraday market-data and paper-trading workbench.
 ## Current safety status
 
 - **Market data source: Kotak Neo API only.** There is no generated/demo-price fallback.
-- **Trading: paper only.** Broker order placement is not implemented and live trading is disabled.
+- **Trading: paper by default.** Guarded Kotak Neo MIS limit-order submission endpoints are now implemented. They remain disabled unless the server flag is explicitly enabled and the operator arms a 15-minute live session.
 - Quotes without a valid source timestamp, valid LTP and valid OHLC are marked ineligible for signals.
 - Signal generation remains blocked until historical candle ingestion, live-feed validation and backtesting are complete.
 - Paper entries require a fresh, timestamp-validated Kotak Neo quote and use the broker LTP as the simulated fill. Paper exits are monitored while the dashboard is open; they trigger only on validated quotes crossing stop-loss or target.
@@ -64,7 +64,23 @@ Never send TOTP/MPIN to ChatGPT or store them in source control.
 - `GET /api/market/universe` — only instruments explicitly configured from the scrip master
 - `GET /api/market/:symbol`
 - `GET /api/signals` — deliberately disabled until timestamped live/historical data is validated
-- `POST /api/paper/orders` creates a simulated entry at the verified Kotak LTP; `POST /api/paper/trades/:id/close` closes a paper trade. Both remain paper-only.
+- `POST /api/paper/orders` creates a simulated entry at the verified Kotak LTP; `POST /api/paper/trades/:id/close` closes a paper trade.
+- `GET /api/live/status`, `POST /api/live/arm`, `POST /api/live/disarm` — explicit short-lived live execution gate.
+- `POST /api/live/orders` — manually submits a Kotak Neo MIS LIMIT order after fresh-quote and risk validation; `GET /api/live/orders` and `GET /api/live/trades` read broker books; `POST /api/live/orders/:id/cancel` requests cancellation.
+
+### Live execution gate (not automated strategy trading)
+
+Live orders are **off by default**. To expose the guarded endpoints, set `KOTAK_NEO_LIVE_ORDERS=true` and `KOTAK_NEO_MAX_ORDER_VALUE=25000` in the private server `.env`, restart the server, authenticate, then arm with the exact phrase:
+
+```bash
+curl -X POST http://localhost:4000/api/live/arm \\
+  -H 'Content-Type: application/json' \\
+  -d '{"confirmation":"I UNDERSTAND LIVE ORDERS"}'
+```
+
+The arm expires after 15 minutes and resets on restart. Disarm immediately with `POST /api/live/disarm`. `POST /api/live/orders` expects `{ "symbol":"RELIANCE", "side":"BUY", "stopLoss": 1400, "target": 1450 }`; entry is fetched from Kotak, position size is risk-calculated, and a limit order is submitted. The API response is only an order-submission acknowledgement, **not a fill confirmation**. Check the Kotak order book. This implementation does not yet create protective broker-side SL/target orders or reconcile fills into managed positions.
+
+**Do not enable unattended real-money trading.** Automated signal generation is still disabled, the NIFTY 50 constituent universe is not automatically populated, no continuous WebSocket feed/strategy runner exists, and live positions are not yet managed or squared off by the application. The live endpoint is a guarded manual order-submission integration, not an end-to-end autonomous trading bot.
 
 ## Production blockers before real-money use
 
