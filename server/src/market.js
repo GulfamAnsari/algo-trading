@@ -1,12 +1,26 @@
 // Kotak Neo is the sole market-data source. Never manufacture prices or source timestamps.
+import { readFileSync } from 'node:fs';
 const SYMBOL_PATTERN = /^(nse_cm|bse_cm|nse_fo|bse_fo)\|[^,\/]+$/;
 
 export function getConfiguredInstruments() {
   const raw = process.env.KOTAK_NEO_INSTRUMENTS;
-  if (!raw) return [];
-  let parsed;
-  try { parsed = JSON.parse(raw); } catch { throw new Error('KOTAK_NEO_INSTRUMENTS must be valid JSON.'); }
-  if (!Array.isArray(parsed)) throw new Error('KOTAK_NEO_INSTRUMENTS must be a JSON array.');
+  let parsed = [];
+  if (raw) {
+    try { parsed = JSON.parse(raw); } catch { throw new Error('KOTAK_NEO_INSTRUMENTS must be valid JSON.'); }
+    if (!Array.isArray(parsed)) throw new Error('KOTAK_NEO_INSTRUMENTS must be a JSON array.');
+  }
+  let imported = [];
+  try {
+    const stored = JSON.parse(readFileSync(new URL('../data/universe-map.json', import.meta.url), 'utf8'));
+    imported = Array.isArray(stored.instruments) ? stored.instruments : [];
+  } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  const merged = new Map(imported.map(item => [String(item.symbol).trim().toUpperCase(), item]));
+  for (const item of parsed) {
+    const symbol = String(item?.symbol || '').trim().toUpperCase();
+    const previous = merged.get(symbol);
+    merged.set(symbol, { ...previous, ...item, universes: [...new Set([...(previous?.universes || []), ...(item?.universes || [])])] });
+  }
+  parsed = [...merged.values()];
   const seen = new Set();
   return parsed.map(item => {
     if (!item || typeof item.symbol !== 'string' || typeof item.neoSymbol !== 'string') throw new Error('Each instrument needs symbol and neoSymbol.');
