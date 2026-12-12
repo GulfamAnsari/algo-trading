@@ -66,7 +66,7 @@ app.post('/api/live/orders', async (req, res, next) => {
     const placed = await placeKotakOrder({ tradingSymbol: matched.tradingSymbol, side: req.body.side, quantity: risk.quantity, price: limitPrice });
     const now = new Date().toISOString();
     const orders = await readJson('orders.json', []);
-    orders.unshift({ id: crypto.randomUUID(), brokerOrderId: placed.orderId, symbol, side: req.body.side, type: 'LIVE_LIMIT', status: 'SUBMITTED', quantity: risk.quantity, limitPrice, createdAt: now, source: 'KOTAK_NEO' });
+    orders.unshift({ id: crypto.randomUUID(), brokerOrderId: placed.orderId, symbol, side: req.body.side, type: 'LIVE_LIMIT', status: 'SUBMITTED', quantity: risk.quantity, limitPrice, stopLoss: Number(req.body.stopLoss), target: Number(req.body.target), createdAt: now, source: 'KOTAK_NEO' });
     await writeJson('orders.json', orders);
     res.status(202).json({ submitted: true, brokerOrderId: placed.orderId, symbol, quantity: risk.quantity, limitPrice, risk, warning: 'Order submitted; verify final fill state in the Kotak order book before assuming a position exists.' });
   } catch (e) { next(e); }
@@ -145,6 +145,62 @@ app.post('/api/live/reconcile', async (_req, res, next) => {
     }
     res.json({ reconciled: true, actions, positions: positions.length, warning: 'SL-M submission acknowledgement is not proof of broker acceptance or a live protective stop. Verify each protective order in Kotak order book immediately.' });
   } catch (e) { next(e); }
+});
+
+let lastAutomaticCycleAt = 0;
+async function executeGeneratedLiveSignals() {
+  if (process.env.KOTAK_NEO_AUTO_EXECUTION !== 'true') return { skipped: true, reason: 'Automatic execution flag is disabled.' };
+  requireLiveTradingArmed();
+  const local = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
+  const minutes = local.getHours() * 60 + local.getMinutes();
+  if (local.getDay() === 0 || local.getDay() === 6 || minutes < 9 * 60 + 20 || minutes >= 15 * 60) return { skipped: true, reason: 'Outside the automatic entry window (09:20–15:00 IST).' };
+  const response = await fetch(`http://127.0.0.1:${PORT}/api/signals`);
+  if (!response.ok) throw new Error(`Signal generation failed with HTTP ${response.status}.`);
+  const payload = await response.json();
+  const candidates = (payload.signals || []).filter(item => item.executable && item.score >= 80).sort((a, b) => b.score - a.score);
+  if (!candidates.length) return { submitted: [], reason: 'No eligible generated signals.' };
+  const [settings, orders, positions] = await Promise.all([
+    readJson('settings.json', {}), readJson('orders.json', []), readJson('live-positions.json', [])
+  ]);
+  const liveTrades = positions.map(item => ({ ...item, createdAt: item.createdAt, status: item.status, pnl: Number(item.pnl || 0) }));
+  const openPositions = positions.filter(item => item.status === 'OPEN' && Number(item.filledQuantity || 0) > 0);
+  const submitted = [];
+  for (const signal of candidates) {
+    if (submitted.length >= 1 || openPositions.length + submitted.length >= 2) break;
+    const alreadyAttempted = orders.some(item => item.type === 'LIVE_SIGNAL_ENTRY' && item.symbol === signal.symbol && Date.now() - Date.parse(item.createdAt || 0) < 24 * 60 * 60 * 1000);
+    if (alreadyAttempted) continue;
+    const instrument = getConfiguredInstruments().find(item => item.symbol === signal.symbol);
+    if (!instrument) continue;
+    const master = await searchKotakNseMaster(signal.symbol);
+    const matched = master.results.find(item => item.symbol === signal.symbol);
+    if (!matched) continue;
+    const side = signal.orderSide;
+    const entry = Number(signal.entryReference);
+    const stopLoss = Number(signal.stopLossReference);
+    const target = Number(signal.targetReference);
+    const risk = validatePaperOrder({ symbol: signal.symbol, side, entry, stopLoss, target }, settings, liveTrades, openPositions);
+    if (!risk.valid) continue;
+    const maxNotional = Number(process.env.KOTAK_NEO_MAX_ORDER_VALUE || 25000);
+    if (risk.estimatedExposure > maxNotional) continue;
+    const tick = 0.05;
+    const rawLimit = entry * (side === 'BUY' ? 1.001 : 0.999);
+    const limitPrice = Number((Math.round(rawLimit / tick) * tick).toFixed(2));
+    const placed = await placeKotakOrder({ tradingSymbol: matched.tradingSymbol, side, quantity: risk.quantity, price: limitPrice });
+    const now = new Date().toISOString();
+    orders.unshift({
+      id: crypto.randomUUID(), brokerOrderId: placed.orderId, symbol: signal.symbol, side,
+      type: 'LIVE_SIGNAL_ENTRY', status: 'SUBMITTED', quantity: risk.quantity, limitPrice,
+      stopLoss, target, signalScore: signal.score, signalGeneratedAt: payload.generatedAt,
+      quoteTimestamp: signal.quoteTimestamp, createdAt: now, source: 'KOTAK_NEO'
+    });
+    await writeJson('orders.json', orders);
+    submitted.push({ symbol: signal.symbol, side, brokerOrderId: placed.orderId, quantity: risk.quantity, limitPrice, stopLoss, target, score: signal.score });
+  }
+  return { submitted, candidateCount: candidates.length, warning: 'Entry orders are pending until broker fill reconciliation. Protective SL-M orders are created only by /api/live/reconcile after filled quantity is confirmed.' };
+}
+
+app.post('/api/live/auto/run', async (_req, res, next) => {
+  try { res.json(await executeGeneratedLiveSignals()); } catch (e) { next(e); }
 });
 
 app.post('/api/live/orders/:id/cancel', async (req, res, next) => {
@@ -374,4 +430,16 @@ app.use((err, _req, res, _next) => {
   console.error('[api-error]', message);
   res.status(502).json({ error: message, provider: 'KOTAK_NEO' });
 });
+setInterval(async () => {
+  if (process.env.KOTAK_NEO_AUTO_EXECUTION !== 'true' || !liveTradingStatus().armed) return;
+  if (Date.now() - lastAutomaticCycleAt < 5 * 60 * 1000) return;
+  lastAutomaticCycleAt = Date.now();
+  try {
+    const result = await executeGeneratedLiveSignals();
+    if (result.submitted?.length) console.log('[live-auto] submitted', result.submitted.map(item => item.brokerOrderId));
+  } catch (error) {
+    console.error('[live-auto] cycle blocked:', error.message);
+  }
+}, 60 * 1000);
+
 app.listen(PORT, HOST, () => console.log(`API listening on http://${HOST}:${PORT}`));
