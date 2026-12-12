@@ -57,3 +57,10 @@ nav{display:grid;gap:5px}.nav-item{display:flex;align-items:center;gap:12px;text
 .strategy-message{margin-top:12px}
 @media(max-width:900px){.strategy-controls{grid-template-columns:1fr 1fr}.strategy-field:first-child{grid-column:1/-1}}
 @media(max-width:560px){.strategy-controls{grid-template-columns:1fr}.strategy-field:first-child{grid-column:auto}.strategy-actions{align-items:stretch;flex-direction:column}.strategy-actions .primary-button,.strategy-actions .live-start-button,.strategy-actions .stop-button{width:100%}.strategy-footnote{text-align:center}}
+
+
+.strategy-heading-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap;justify-content:flex-end}
+.sync-universe-button{border:1px solid #35516a;background:#14263a;color:#9fc8e7;border-radius:7px;padding:8px 10px;font-size:10px;font-weight:700;white-space:nowrap}
+.sync-universe-button:hover{border-color:#4d8eb4;background:#1a3047}
+.sync-universe-button:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:600px){.strategy-panel>.panel-heading{align-items:flex-start;flex-direction:column}.strategy-heading-actions{justify-content:flex-start}}
