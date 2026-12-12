@@ -161,95 +161,105 @@ export default function App() {
 
   return <div className="app-shell">
     <aside className="sidebar">
-      <div className="brand"><div className="brand-mark">⌁</div><div><b>KOTAK<span> EDGE</span></b><small>LIVE DATA WORKBENCH</small></div></div>
-      <div className="workspace-label">SYSTEM</div>
+      <div className="brand"><div className="brand-mark">⌁</div><div><b>KOTAK<span> EDGE</span></b><small>INTRADAY TRADING</small></div></div>
+      <div className="workspace-label">WORKSPACE</div>
       <nav>
-        <div className="nav-item active">◈ &nbsp; Market monitor</div>
-        <div className="nav-item">▤ &nbsp; Paper ledger</div>
+        <a className="nav-item active" href="#automated-trading">◈ &nbsp; Trading control</a>
+        <a className="nav-item" href="#market-monitor">▦ &nbsp; Market monitor</a>
+        <a className="nav-item" href="#positions">▤ &nbsp; Positions & history</a>
+        <a className="nav-item" href="#advanced-settings">⚙ &nbsp; Advanced settings</a>
       </nav>
-      <div className="sidebar-bottom"><div className="risk-mini"><div className="risk-mini-head">◉ Data integrity <span>STRICT</span></div><p>Unverified, stale or missing timestamps are blocked from signal use.</p></div></div>
+      <div className="sidebar-bottom"><div className="risk-mini"><div className="risk-mini-head">◉ Data integrity <span>STRICT</span></div><p>Stale or unverified quotes are blocked from signal use.</p></div></div>
     </aside>
     <main className="main">
-      <header className="topbar"><div><span className="eyebrow">INDIA · KOTAK NEO</span><h1>Market data monitor</h1></div><div className="top-actions"><div className="feed-status"><i/> KOTAK NEO API ONLY</div><button className="icon-btn" onClick={refresh} disabled={loading}>{loading ? '…' : '↻'}</button><div className="date-label">{tradingConfig?.session?.running ? tradingConfig.session.mode + " MODE" : "ENGINE STOPPED"}</div></div></header>
-      <div className="warning-banner"><b>LIVE DATA MODE</b><span>Only Kotak Neo API responses are displayed. Quotes are not assumed fresh merely because the REST request succeeded. Strategy mode is selected below; live execution requires explicit server-side enablement and arming.</span></div>
+      <header className="topbar"><div><span className="eyebrow">INDIA · KOTAK NEO</span><h1>Intraday trading dashboard</h1></div><div className="top-actions"><div className="feed-status"><i/> KOTAK NEO {status?.authenticated ? 'CONNECTED' : 'DISCONNECTED'}</div><button className="icon-btn" onClick={refresh} disabled={loading}>{loading ? '…' : '↻'}</button><div className="date-label">{tradingConfig?.session?.running ? tradingConfig.session.mode + ' ACTIVE' : 'ENGINE STOPPED'}</div></div></header>
       {error && <div className="alert error">{error}<button onClick={() => setError('')}>Dismiss</button></div>}
-      <section className="stats-grid">
-        <Stat label="API CONFIGURED" value={status?.configured ? 'YES' : 'NO'} detail="Local server credentials" />
-        <Stat label="SESSION" value={status?.authenticated ? 'AUTHENTICATED' : 'NOT LOGGED IN'} detail={status?.authenticatedAt ? dateTime(status.authenticatedAt) : 'TOTP + MPIN required'} />
-        <Stat label="FRESH QUOTES" value={valid.length} detail="Timestamp and OHLC validated" />
-        <Stat label="REJECTED QUOTES" value={invalid.length} detail="Stale, missing time or invalid fields" />
-      </section>
-
       {!status?.authenticated && <section className="panel auth-panel">
-        <div className="panel-heading"><div><h2>Connect Kotak Neo session</h2><p>Credentials are read by the backend. TOTP and MPIN are sent only to your local server.</p></div><span className="tag">SESSION REQUIRED</span></div>
+        <div className="panel-heading"><div><h2>Connect your Kotak Neo account</h2><p>Authenticate once to enable market data and strategy controls. Your credentials are sent only to your backend.</p></div><span className="tag">CONNECTION REQUIRED</span></div>
         <form onSubmit={login}>
           <div className="form-row"><label>Current 6-digit TOTP<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={totp} onChange={e => setTotp(e.target.value.replace(/\D/g,'').slice(0,6))} required /></label><label>6-digit MPIN<input type="password" inputMode="numeric" autoComplete="off" maxLength={6} value={mpin} onChange={e => setMpin(e.target.value.replace(/\D/g,'').slice(0,6))} required /></label></div>
-          <button className="primary-button" disabled={loginBusy || totp.length !== 6 || mpin.length !== 6}>{loginBusy ? 'Authenticating…' : 'Authenticate Kotak Neo'}</button>
+          <button className="primary-button" disabled={loginBusy || totp.length !== 6 || mpin.length !== 6}>{loginBusy ? 'Authenticating…' : 'Connect Kotak Neo'}</button>
         </form>
-        <p className="form-hint">Never share your TOTP, MPIN, API token or session token. Session is memory-only and must be re-authenticated after server restart.</p>
+        <p className="form-hint">Never share your TOTP, MPIN, API token or session token. Re-authentication is required after a server restart.</p>
       </section>}
-
-      <section className="panel">
-        <div className="panel-heading"><div><h2>Kotak instrument master</h2><p>Download the official NSE cash scrip master and resolve exact pSymbol values. This does not automatically add symbols to your trading universe.</p></div><button className="primary-button" onClick={refreshMaster} disabled={masterBusy || !status?.authenticated}>{masterBusy ? "Refreshing..." : "Refresh scrip master"}</button></div>
-        {masterMessage && <div className="meta-line">{masterMessage}</div>}
-        <label className="instrument-search">Search symbol or trading symbol<input value={instrumentQuery} onChange={e => searchMaster(e.target.value)} placeholder="e.g. RELIANCE, HDFCBANK" /></label>
-        {instrumentResults.length > 0 && <div className="table-wrap"><table><thead><tr><th>SYMBOL</th><th>TRADING SYMBOL</th><th>pSymbol / NEO SYMBOL</th></tr></thead><tbody>{instrumentResults.slice(0,20).map(item => <tr key={item.pSymbol}><td>{item.symbol}</td><td>{item.tradingSymbol}</td><td><code>{item.neoSymbol}</code></td></tr>)}</tbody></table></div>}
+      <section className="stats-grid dashboard-stats">
+        <Stat label="BROKER SESSION" value={status?.authenticated ? 'CONNECTED' : 'OFFLINE'} detail={status?.authenticatedAt ? dateTime(status.authenticatedAt) : 'Authenticate Kotak Neo'} />
+        <Stat label="STRATEGY STATUS" value={tradingConfig?.session?.running ? tradingConfig.session.mode : 'STOPPED'} detail={tradingConfig?.session?.running ? tradingConfig.session.universe + ' · ' + tradingConfig.session.instrumentCount + ' stocks' : 'No active strategy'} />
+        <Stat label="FRESH QUOTES" value={valid.length} detail="Timestamp and OHLC validated" />
+        <Stat label="PAPER OPEN TRADES" value={openTrades.length} detail={'Closed P&L ₹' + money(pnl)} />
       </section>
 
-      <section className="panel">
-        <div className="panel-heading"><div><h2>Configured instrument quotes</h2><p>Exact symbols must come from the Kotak Neo scrip master.</p></div><span className="tag green">{market?.provider || 'WAITING FOR SESSION'}</span></div>
-        {!market && <div className="empty-state"><b>No market snapshot loaded</b><span>Authenticate and configure KOTAK_NEO_INSTRUMENTS in the server .env file.</span></div>}
-        {market && <><div className="meta-line">Last API response: {dateTime(market.receivedAt)} · Source: {market.source}</div><div className="table-wrap"><table><thead><tr><th>INSTRUMENT</th><th>LTP</th><th>CHANGE</th><th>OPEN</th><th>HIGH</th><th>LOW</th><th>SOURCE TIME</th><th>QUALITY</th></tr></thead><tbody>{market.instruments.map(item => { const q=item.quote; return <tr key={item.symbol}><td><b>{item.name}</b><small className="subcell">{item.symbol} · {item.neoSymbol}</small></td><td>{money(q?.ltp)}</td><td className={Number(q?.change)>=0?'positive':'negative'}>{money(q?.change)}</td><td>{money(q?.ohlc?.open)}</td><td>{money(q?.ohlc?.high)}</td><td>{money(q?.ohlc?.low)}</td><td>{dateTime(q?.sourceTimestamp)}</td><td><span className={q?.tradableForSignals?'status-open':'status-closed'}>{q?.dataQuality || 'NO QUOTE'}</span></td></tr>; })}</tbody></table></div></>}
-      </section>
-      <section className="panel strategy-panel">
-        <div className="panel-heading"><div><span className="eyebrow">AUTOMATED STRATEGY</span><h2>Trading control center</h2><p>Select your stock universe, define the stop-loss distance and start the strategy engine.</p></div><div className="strategy-heading-actions"><button type="button" className="sync-universe-button" onClick={syncUniverses} disabled={universeBusy || !!tradingConfig?.session?.running || !status?.authenticated}>{universeBusy ? 'Syncing…' : '↻ Sync NIFTY lists'}</button><span className={tradingConfig?.session?.running ? 'tag green' : 'tag'}>{tradingConfig?.session?.running ? 'STRATEGY RUNNING' : 'ENGINE STOPPED'}</span></div></div>
+      <section className="panel strategy-panel primary-workflow" id="automated-trading">
+        <div className="panel-heading"><div><span className="eyebrow">AUTOMATED STRATEGY</span><h2>Trading control center</h2><p>Choose the market universe, configure your stop-loss and start the strategy. Paper mode never sends broker orders.</p></div><div className="strategy-heading-actions"><span className={tradingConfig?.session?.running ? 'tag green' : 'tag'}>{tradingConfig?.session?.running ? 'STRATEGY RUNNING' : 'READY TO START'}</span></div></div>
         <div className="strategy-controls">
           <div className="strategy-field"><label>Execution mode</label><div className="mode-switch">
             <button type="button" className={tradingMode === 'PAPER' ? 'mode-option selected paper' : 'mode-option'} onClick={() => setTradingMode('PAPER')} disabled={!!tradingConfig?.session?.running}>Paper trading</button>
             <button type="button" className={tradingMode === 'LIVE' ? 'mode-option selected live' : 'mode-option'} onClick={() => setTradingMode('LIVE')} disabled={!!tradingConfig?.session?.running}>Live trading</button>
-          </div><small>Paper simulates entries and exits. Live sends actual MIS orders through Kotak Neo.</small></div>
+          </div><small>Paper simulates trades. Live mode can submit actual MIS orders and carries financial risk.</small></div>
           <div className="strategy-field"><label htmlFor="universe-select">Stock universe</label><select id="universe-select" value={selectedUniverse} onChange={e => setSelectedUniverse(e.target.value)} disabled={!!tradingConfig?.session?.running}>
             {(tradingConfig?.universes || []).map(item => <option key={item.id} value={item.id} disabled={!item.available}>{item.label} · {item.count} mapped</option>)}
-          </select><small>Only instruments mapped to the selected universe are scanned.</small></div>
-          <div className="strategy-field"><label htmlFor="stop-pct">Stop-loss (%)</label><div className="percent-input"><input id="stop-pct" type="number" min="0.1" max="5" step="0.1" value={stopLossPct} onChange={e => setStopLossPct(e.target.value)} disabled={!!tradingConfig?.session?.running}/><span>%</span></div><small>Target is set at 1.5× stop distance.</small></div>
+          </select><small>Choose NIFTY 50, NIFTY 100 or your custom configured watchlist.</small></div>
+          <div className="strategy-field"><label htmlFor="stop-pct">Stop-loss distance</label><div className="percent-input"><input id="stop-pct" type="number" min="0.1" max="5" step="0.1" value={stopLossPct} onChange={e => setStopLossPct(e.target.value)} disabled={!!tradingConfig?.session?.running}/><span>%</span></div><small>Strategy target is calculated at 1.5× stop distance.</small></div>
         </div>
-        {tradingMode === 'LIVE' && !tradingConfig?.session?.running && <div className="live-confirm-panel"><b>Live execution confirmation</b><p>Requires KOTAK_NEO_LIVE_ORDERS=true and KOTAK_NEO_AUTO_EXECUTION=true on the server. Live arming expires after 15 minutes.</p><label>Type exactly: I UNDERSTAND LIVE ORDERS<input value={liveConfirmation} onChange={e => setLiveConfirmation(e.target.value)} placeholder="I UNDERSTAND LIVE ORDERS" autoComplete="off"/></label></div>}
-        {tradingMode === 'LIVE' && tradingConfig?.session?.running && !tradingConfig?.live?.armed && <div className="live-confirm-panel"><b>Live gate expired or disarmed</b><p>Re-arm the 15-minute live execution window to allow new signal entries and broker reconciliation.</p><label>Type exactly: I UNDERSTAND LIVE ORDERS<input value={liveConfirmation} onChange={e => setLiveConfirmation(e.target.value)} placeholder="I UNDERSTAND LIVE ORDERS" autoComplete="off"/></label><button type="button" className="live-start-button" onClick={rearmLive} disabled={strategyBusy || liveConfirmation !== 'I UNDERSTAND LIVE ORDERS' || !tradingConfig?.live?.configured || !tradingConfig?.autoExecutionConfigured}>{strategyBusy ? 'Re-arming…' : 'Re-arm live execution'}</button></div>}
-        {tradingConfig?.session?.running && <div className="running-session"><span className="pulse-dot"/><div><b>{tradingConfig.session.mode === 'LIVE' ? 'Live strategy active' : 'Paper strategy active'}</b><small>{tradingConfig.session.universe} · {tradingConfig.session.instrumentCount} instruments · {tradingConfig.session.stopLossPct}% stop-loss · Started {dateTime(tradingConfig.session.startedAt)}</small></div></div>}
+        {tradingMode === 'LIVE' && !tradingConfig?.session?.running && <div className="live-confirm-panel"><b>Live trading confirmation required</b><p>Live execution also requires both server flags to be enabled. The live arming window expires after 15 minutes.</p><label>Type exactly: I UNDERSTAND LIVE ORDERS<input value={liveConfirmation} onChange={e => setLiveConfirmation(e.target.value)} placeholder="I UNDERSTAND LIVE ORDERS" autoComplete="off"/></label></div>}
+        {tradingMode === 'LIVE' && tradingConfig?.session?.running && !tradingConfig?.live?.armed && <div className="live-confirm-panel"><b>Live execution gate expired or disarmed</b><p>Re-arm the 15-minute live execution window to allow new signal entries.</p><label>Type exactly: I UNDERSTAND LIVE ORDERS<input value={liveConfirmation} onChange={e => setLiveConfirmation(e.target.value)} placeholder="I UNDERSTAND LIVE ORDERS" autoComplete="off"/></label><button type="button" className="live-start-button" onClick={rearmLive} disabled={strategyBusy || liveConfirmation !== 'I UNDERSTAND LIVE ORDERS' || !tradingConfig?.live?.configured || !tradingConfig?.autoExecutionConfigured}>{strategyBusy ? 'Re-arming…' : 'Re-arm live execution'}</button></div>}
+        {tradingConfig?.session?.running && <div className="running-session"><span className="pulse-dot"/><div><b>{tradingConfig.session.mode === 'LIVE' ? 'Live strategy active' : 'Paper strategy active'}</b><small>{tradingConfig.session.universe} · {tradingConfig.session.instrumentCount} stocks · {tradingConfig.session.stopLossPct}% stop-loss · Started {dateTime(tradingConfig.session.startedAt)}</small></div></div>}
         <div className="strategy-actions">{tradingConfig?.session?.running
           ? <button type="button" className="stop-button" onClick={stopStrategy} disabled={strategyBusy}>{strategyBusy ? 'Stopping…' : 'Stop strategy'}</button>
           : <button type="button" className={tradingMode === 'LIVE' ? 'live-start-button' : 'primary-button'} onClick={startStrategy} disabled={strategyBusy || !status?.authenticated || !selectedUniverse || !Number.isFinite(Number(stopLossPct)) || Number(stopLossPct) < 0.1 || Number(stopLossPct) > 5 || (tradingMode === 'LIVE' && (liveConfirmation !== 'I UNDERSTAND LIVE ORDERS' || !tradingConfig?.live?.configured || !tradingConfig?.autoExecutionConfigured))}>{strategyBusy ? 'Starting…' : tradingMode === 'LIVE' ? 'Start actual trading' : 'Start paper trading'}</button>}
-          <span className="strategy-footnote">{tradingMode === 'LIVE' ? (tradingConfig?.live?.configured && tradingConfig?.autoExecutionConfigured ? 'Real orders can result in financial loss.' : 'Live mode locked: enable both live server flags first.') : 'No broker orders are placed in paper mode.'}</span>
+          {!tradingConfig?.session?.running && <button type="button" className="sync-universe-button" onClick={syncUniverses} disabled={universeBusy || !status?.authenticated}>{universeBusy ? 'Syncing NIFTY lists…' : 'Refresh stock universe'}</button>}
+          <span className="strategy-footnote">{tradingMode === 'LIVE' ? (tradingConfig?.live?.configured && tradingConfig?.autoExecutionConfigured ? 'Live mode can place real orders. Verify broker protection and risk controls before arming.' : 'Live mode locked until both server-side live flags are enabled.') : 'Paper mode only — no broker orders are sent.'}</span>
         </div>
         {strategyMessage && <div className="meta-line strategy-message">{strategyMessage}</div>}
       </section>
 
-      <section className="panel">
-        <div className="panel-heading"><div><h2>Manual paper trade</h2><p>Entry price is fetched from Kotak Neo and must pass source-timestamp validation. No broker order is sent.</p></div><span className="tag green">SIMULATED ONLY</span></div>
-        <form onSubmit={createPaperTrade}>
-          <div className="form-row">
-            <label>Instrument<select value={paperSymbol} onChange={e => setPaperSymbol(e.target.value)} required><option value="">Select configured instrument</option>{(market?.instruments || []).map(item => <option key={item.symbol} value={item.symbol}>{item.symbol}</option>)}</select></label>
-            <label>Side<select value={paperSide} onChange={e => setPaperSide(e.target.value)}><option value="BUY">BUY / LONG</option><option value="SELL">SELL / SHORT</option></select></label>
-            <label>Stop-loss<input type="number" step="0.05" min="0.01" value={paperStopLoss} onChange={e => setPaperStopLoss(e.target.value)} required /></label>
-            <label>Target<input type="number" step="0.05" min="0.01" value={paperTarget} onChange={e => setPaperTarget(e.target.value)} required /></label>
-          </div>
-          <button className="primary-button" disabled={paperBusy || !status?.authenticated || !market?.instruments?.find(item => item.symbol === paperSymbol)?.quote?.tradableForSignals}>{paperBusy ? "Creating paper trade..." : "Open paper trade at verified LTP"}</button>
-        </form>
-        {paperMessage && <div className="meta-line">{paperMessage}</div>}
+      <section className="panel market-panel" id="market-monitor">
+        <div className="panel-heading"><div><h2>Market monitor</h2><p>Fresh Kotak quotes and rule-based technical candidates for the selected universe.</p></div><span className="tag green">{valid.length} FRESH QUOTES</span></div>
+        <div className="market-subheading"><b>Technical signals</b><span>{signals.length} candidates {signalUpdatedAt ? '· Updated ' + dateTime(signalUpdatedAt) : ''}</span></div>
+        {signals.length === 0 && <div className="empty-state compact-empty"><b>No qualified signals yet</b><span>Signals need sufficient candle history, technical agreement and a fresh broker quote.</span></div>}
+        {signals.length > 0 && <div className="table-wrap"><table><thead><tr><th>SYMBOL</th><th>DIRECTION</th><th>SCORE</th><th>ENTRY REF.</th><th>STOP</th><th>TARGET</th><th>R:R</th><th>QUOTE</th></tr></thead><tbody>{signals.map(signal => <tr key={signal.symbol}><td><b>{signal.symbol}</b><small className="subcell">{signal.label}</small></td><td className={signal.side === 'LONG' ? 'positive' : 'negative'}>{signal.side}</td><td>{signal.score}/100</td><td>{money(signal.entryReference)}</td><td>{money(signal.stopLossReference)}</td><td>{money(signal.targetReference)}</td><td>{signal.riskReward}</td><td>{signal.quoteQuality}</td></tr>)}</tbody></table></div>}
+        <div className="market-subheading quote-heading"><b>Market quotes</b><span>{market?.provider || 'Waiting for Kotak session'}</span></div>
+        {!market && <div className="empty-state compact-empty"><b>No market snapshot loaded</b><span>Connect Kotak Neo to load verified quotes. The instrument setup is managed in Advanced Settings.</span></div>}
+        {market && <><div className="meta-line">Last broker response: {dateTime(market.receivedAt)} · Source: {market.source}</div><div className="table-wrap"><table><thead><tr><th>INSTRUMENT</th><th>LTP</th><th>CHANGE</th><th>OPEN</th><th>HIGH</th><th>LOW</th><th>SOURCE TIME</th><th>QUALITY</th></tr></thead><tbody>{market.instruments.map(item => { const q=item.quote; return <tr key={item.symbol}><td><b>{item.name}</b><small className="subcell">{item.symbol}</small></td><td>{money(q?.ltp)}</td><td className={Number(q?.change)>=0?'positive':'negative'}>{money(q?.change)}</td><td>{money(q?.ohlc?.open)}</td><td>{money(q?.ohlc?.high)}</td><td>{money(q?.ohlc?.low)}</td><td>{dateTime(q?.sourceTimestamp)}</td><td><span className={q?.tradableForSignals?'status-open':'status-closed'}>{q?.dataQuality || 'NO QUOTE'}</span></td></tr>; })}</tbody></table></div></>}
       </section>
 
-      <section className="panel">
-        <div className="panel-heading"><div><h2>5-minute technical signals</h2><p>Kotak historical candles + fresh quote validation. Scores are rule-based rankings, not probabilities or guaranteed trades.</p></div><span className="tag">{signals.length} CANDIDATES</span></div>
-        {signalUpdatedAt && <div className="meta-line">Generated: {dateTime(signalUpdatedAt)} · Only fresh quote-confirmed candidates are listed.</div>}
-        {signals.length === 0 && <div className="empty-state"><b>No qualified signals</b><span>Insufficient candle history, weak technical agreement, stale quotes or unavailable broker data can all result in no candidates.</span></div>}
-        {signals.length > 0 && <div className="table-wrap"><table><thead><tr><th>SYMBOL</th><th>DIRECTION</th><th>SCORE</th><th>ENTRY REF.</th><th>STOP</th><th>TARGET</th><th>R:R</th><th>DATA</th></tr></thead><tbody>{signals.map(signal => <tr key={signal.symbol}><td><b>{signal.symbol}</b><small className="subcell">{signal.label}</small></td><td className={signal.side === 'LONG' ? 'positive' : 'negative'}>{signal.side}</td><td>{signal.score}/100</td><td>{money(signal.entryReference)}</td><td>{money(signal.stopLossReference)}</td><td>{money(signal.targetReference)}</td><td>{signal.riskReward}</td><td>{signal.quoteQuality}</td></tr>)}</tbody></table></div>}
-        <div className="form-hint">Signals are informational candidates only. Automatic entries and live-position protection are not enabled.</div>
+      <section className="panel positions-panel" id="positions">
+        <div className="panel-heading"><div><h2>Positions & trade history</h2><p>{openTrades.length} open paper positions · {trades.length} total paper trades</p></div><span className="tag green">PAPER LEDGER</span></div>
+        <div className="performance-strip"><div><small>OPEN PAPER TRADES</small><b>{openTrades.length}</b></div><div><small>CLOSED TRADES</small><b>{trades.filter(t => t.status === 'CLOSED').length}</b></div><div><small>REALIZED PAPER P&amp;L</small><b className={pnl >= 0 ? 'positive' : 'negative'}>₹{money(pnl)}</b></div></div>
+        {trades.length === 0 && <div className="empty-state compact-empty"><b>No paper trades yet</b><span>Start a paper strategy to simulate trades. Live broker positions are not represented in this paper ledger.</span></div>}
+        {trades.length > 0 && <div className="table-wrap"><table><thead><tr><th>SYMBOL</th><th>SIDE</th><th>ENTRY</th><th>QTY</th><th>STATUS</th><th>P&amp;L</th></tr></thead><tbody>{trades.slice(0,30).map(t=><tr key={t.id}><td><b>{t.symbol}</b></td><td>{t.side}</td><td>{money(t.entry)}</td><td>{t.quantity}</td><td>{t.status}</td><td className={Number(t.pnl)>=0?'positive':'negative'}>{money(t.pnl)}</td></tr>)}</tbody></table></div>}
+        <p className="form-hint">Paper ledger P&amp;L is simulated and is not broker-reconciled. Live positions require a separate verified broker position feed.</p>
       </section>
-      <section className="panel">
-        <div className="panel-heading"><div><h2>Paper ledger</h2><p>{openTrades.length} open · {trades.length} total · persisted locally</p></div><span className="tag green">PAPER ONLY</span></div>
-        <div className="meta-line">Closed-trade realized P&amp;L: ₹{money(pnl)}. This is a local simulation ledger, not broker-reconciled P&amp;L.</div>
-        {trades.length>0 && <div className="table-wrap"><table><thead><tr><th>SYMBOL</th><th>SIDE</th><th>ENTRY</th><th>QTY</th><th>STATUS</th><th>P&amp;L</th></tr></thead><tbody>{trades.slice(0,20).map(t=><tr key={t.id}><td>{t.symbol}</td><td>{t.side}</td><td>{money(t.entry)}</td><td>{t.quantity}</td><td>{t.status}</td><td>{money(t.pnl)}</td></tr>)}</tbody></table></div>}
-      </section>
+
+      <details className="panel advanced-panel" id="advanced-settings">
+        <summary><div><b>Advanced settings & diagnostics</b><span>Broker instrument mapping, custom symbols and manual simulation tools</span></div><span className="tag">OPTIONAL</span></summary>
+        <div className="advanced-content">
+          <section className="advanced-section">
+            <div className="panel-heading"><div><h2>Kotak instrument master</h2><p>Download the NSE cash scrip master to resolve exact Kotak pSymbol identifiers. NIFTY universe sync uses this mapping automatically.</p></div><button className="primary-button" onClick={refreshMaster} disabled={masterBusy || !status?.authenticated}>{masterBusy ? 'Refreshing…' : 'Refresh scrip master'}</button></div>
+            {masterMessage && <div className="meta-line">{masterMessage}</div>}
+            <label className="instrument-search">Search symbol or trading symbol<input value={instrumentQuery} onChange={e => searchMaster(e.target.value)} placeholder="e.g. RELIANCE, HDFCBANK" /></label>
+            {instrumentResults.length > 0 && <div className="table-wrap"><table><thead><tr><th>SYMBOL</th><th>TRADING SYMBOL</th><th>pSymbol / NEO SYMBOL</th></tr></thead><tbody>{instrumentResults.slice(0,20).map(item => <tr key={item.pSymbol}><td>{item.symbol}</td><td>{item.tradingSymbol}</td><td><code>{item.neoSymbol}</code></td></tr>)}</tbody></table></div>}
+          </section>
+          <section className="advanced-section">
+            <div className="panel-heading"><div><h2>Manual paper trade</h2><p>For individual test orders only. Entry uses a verified Kotak LTP; no broker order is sent.</p></div><span className="tag green">SIMULATED ONLY</span></div>
+            <form onSubmit={createPaperTrade}>
+              <div className="form-row">
+                <label>Instrument<select value={paperSymbol} onChange={e => setPaperSymbol(e.target.value)} required><option value="">Select configured instrument</option>{(market?.instruments || []).map(item => <option key={item.symbol} value={item.symbol}>{item.symbol}</option>)}</select></label>
+                <label>Side<select value={paperSide} onChange={e => setPaperSide(e.target.value)}><option value="BUY">BUY / LONG</option><option value="SELL">SELL / SHORT</option></select></label>
+                <label>Stop-loss<input type="number" step="0.05" min="0.01" value={paperStopLoss} onChange={e => setPaperStopLoss(e.target.value)} required /></label>
+                <label>Target<input type="number" step="0.05" min="0.01" value={paperTarget} onChange={e => setPaperTarget(e.target.value)} required /></label>
+              </div>
+              <button className="primary-button" disabled={paperBusy || !status?.authenticated || !market?.instruments?.find(item => item.symbol === paperSymbol)?.quote?.tradableForSignals}>{paperBusy ? 'Creating paper trade…' : 'Open manual paper trade'}</button>
+            </form>
+            {paperMessage && <div className="meta-line">{paperMessage}</div>}
+          </section>
+          <section className="advanced-section diagnostics-section">
+            <div className="panel-heading"><div><h2>Connection diagnostics</h2><p>Use this section when troubleshooting broker connectivity or missing quotes.</p></div></div>
+            <div className="diagnostic-grid"><div><small>API CONFIGURED</small><b>{status?.configured ? 'YES' : 'NO'}</b></div><div><small>SESSION</small><b>{status?.authenticated ? 'AUTHENTICATED' : 'NOT LOGGED IN'}</b></div><div><small>FRESH QUOTES</small><b>{valid.length}</b></div><div><small>REJECTED QUOTES</small><b>{invalid.length}</b></div></div>
+            <p className="form-hint">Quote timestamps are validated before a quote can be used for signal generation or manual paper entries.</p>
+          </section>
+        </div>
+      </details>
       <footer><span>KOTAK NEO API · NO SYNTHETIC MARKET DATA</span><span>{tradingConfig?.session?.mode === 'LIVE' && tradingConfig?.session?.running ? 'LIVE STRATEGY ACTIVE' : 'LIVE EXECUTION DISARMED'}</span><span>Last refresh: {dateTime(lastRefresh)}</span></footer>
     </main>
   </div>;
