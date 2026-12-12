@@ -182,8 +182,10 @@ async function executeGeneratedLiveSignals() {
     if (!matched) continue;
     const side = signal.orderSide;
     const entry = Number(signal.entryReference);
-    const stopLoss = Number(signal.stopLossReference);
-    const target = Number(signal.targetReference);
+    const stopDistance = entry * Number(session.stopLossPct) / 100;
+    const direction = side === 'BUY' ? 1 : -1;
+    const stopLoss = Number((entry - direction * stopDistance).toFixed(2));
+    const target = Number((entry + direction * stopDistance * 1.5).toFixed(2));
     const risk = validatePaperOrder({ symbol: signal.symbol, side, entry, stopLoss, target }, settings, liveTrades, openPositions);
     if (!risk.valid) continue;
     const maxNotional = Number(process.env.KOTAK_NEO_MAX_ORDER_VALUE || 25000);
