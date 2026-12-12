@@ -8,6 +8,8 @@ const dateTime = value => value ? new Date(value).toLocaleString('en-IN', { time
 export default function App() {
   const [status, setStatus] = useState(null);
   const [market, setMarket] = useState(null);
+  const [signals, setSignals] = useState([]);
+  const [signalUpdatedAt, setSignalUpdatedAt] = useState(null);
   const [trades, setTrades] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -36,11 +38,14 @@ export default function App() {
       if (s.authenticated) {
         const m = await api.universe();
         setMarket(m);
+        try { const signalData = await api.signals(); setSignals(signalData.signals || []); setSignalUpdatedAt(signalData.generatedAt || new Date().toISOString()); }
+        catch (signalError) { setSignals([]); setSignalUpdatedAt(null); console.warn('Signal generation unavailable:', signalError.message); }
         try { await api.monitorPaper(); } catch (monitorError) { console.warn('Paper monitor skipped:', monitorError.message); }
         setTrades(await api.trades());
         setLastRefresh(new Date().toISOString());
       } else {
         setMarket(null);
+        setSignals([]);
       }
     } catch (e) {
       setMarket(null);
@@ -149,8 +154,11 @@ export default function App() {
       </section>
 
       <section className="panel">
-        <div className="panel-heading"><div><h2>Signal engine</h2><p>Signal entries remain blocked until historical candle ingestion, live-feed validation and backtested strategy checks are complete.</p></div><span className="tag">BLOCKED BY DESIGN</span></div>
-        <div className="empty-state"><b>No generated signals</b><span>Paper exits are monitored every 15 seconds while this dashboard is open, but only against fresh, timestamp-validated Kotak quotes. No automatic entries or broker orders are sent.</span></div>
+        <div className="panel-heading"><div><h2>5-minute technical signals</h2><p>Kotak historical candles + fresh quote validation. Scores are rule-based rankings, not probabilities or guaranteed trades.</p></div><span className="tag">{signals.length} CANDIDATES</span></div>
+        {signalUpdatedAt && <div className="meta-line">Generated: {dateTime(signalUpdatedAt)} · Only fresh quote-confirmed candidates are listed.</div>}
+        {signals.length === 0 && <div className="empty-state"><b>No qualified signals</b><span>Insufficient candle history, weak technical agreement, stale quotes or unavailable broker data can all result in no candidates.</span></div>}
+        {signals.length > 0 && <div className="table-wrap"><table><thead><tr><th>SYMBOL</th><th>DIRECTION</th><th>SCORE</th><th>ENTRY REF.</th><th>STOP</th><th>TARGET</th><th>R:R</th><th>DATA</th></tr></thead><tbody>{signals.map(signal => <tr key={signal.symbol}><td><b>{signal.symbol}</b><small className="subcell">{signal.label}</small></td><td className={signal.side === 'LONG' ? 'positive' : 'negative'}>{signal.side}</td><td>{signal.score}/100</td><td>{money(signal.entryReference)}</td><td>{money(signal.stopLossReference)}</td><td>{money(signal.targetReference)}</td><td>{signal.riskReward}</td><td>{signal.quoteQuality}</td></tr>)}</tbody></table></div>}
+        <div className="form-hint">Signals are informational candidates only. Automatic entries and live-position protection are not enabled.</div>
       </section>
       <section className="panel">
         <div className="panel-heading"><div><h2>Paper ledger</h2><p>{openTrades.length} open · {trades.length} total · persisted locally</p></div><span className="tag green">PAPER ONLY</span></div>
