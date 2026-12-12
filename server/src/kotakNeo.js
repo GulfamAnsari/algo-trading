@@ -93,10 +93,10 @@ export async function getKotakQuotes(instruments, filter = 'all') {
   for (const batch of batches) {
     const query = batch.map(value => {
       const item = String(value).trim();
-      if (!/^(nse_cm|bse_cm|nse_fo|bse_fo|cde_fo)\|[A-Za-z0-9 _.-]+$/.test(item)) throw new Error(`Invalid Kotak instrument: \${item}`);
+      if (!/^(nse_cm|bse_cm|nse_fo|bse_fo|cde_fo)\|[A-Za-z0-9 _.-]+$/.test(item)) throw new Error(`Invalid Kotak instrument: ${item}`);
       return item;
     }).join(',');
-    const response = await marketGet(`script-details/1.0/quotes/neosymbol/\${encodeURIComponent(query).replaceAll('%2C', ',')}/\${encodeURIComponent(filter)}`);
+    const response = await marketGet(`script-details/1.0/quotes/neosymbol/${encodeURIComponent(query).replaceAll('%2C', ',')}/${encodeURIComponent(filter)}`);
     if (batches.length === 1) singleBatchResponse = response;
     allRows.push(...quoteRowsFromResponse(response));
   }
