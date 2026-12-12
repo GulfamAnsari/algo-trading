@@ -40,7 +40,7 @@ app.post('/api/kotak/historical', async (req, res, next) => {
       if (!Array.isArray(row) || row.length < 6) throw new Error('Kotak Neo returned a malformed candle row.');
       const [time, open, high, low, close, volume, oi] = row;
       const values = [open, high, low, close, volume].map(Number);
-      if (!time || !values.every(Number.isFinite) || values[0] <= 0 || values[1] < values[2] || values[4] < 0) throw new Error('Kotak Neo returned an invalid candle.');
+      if (!time || !values.every(Number.isFinite) || values[0] <= 0 || values[1] < Math.max(values[0], values[3], values[2]) || values[2] > Math.min(values[0], values[3]) || values[4] < 0) throw new Error('Kotak Neo returned an invalid candle.');
       return { time, open: values[0], high: values[1], low: values[2], close: values[3], volume: values[4], openInterest: oi ?? null, source: 'KOTAK_NEO' };
     });
     res.json({ provider: 'KOTAK_NEO', interval: result.interval || req.body.interval, candles, count: candles.length });
@@ -52,7 +52,7 @@ app.get('/api/market/universe', async (_req, res, next) => {
     const instruments = getConfiguredInstruments();
     if (!instruments.length) return res.status(503).json({ error: 'No real instruments configured. Set KOTAK_NEO_INSTRUMENTS using pSymbol values from the Kotak scrip master.', source: null, stocks: [], indices: [] });
     const result = await getKotakQuotes(instruments.map(x => x.neoSymbol), 'all');
-    const rows = Array.isArray(result) ? result : Array.isArray(result?.data) ? result.data : [];
+    const rows = extractKotakQuoteRows(result);
     const receivedAt = new Date().toISOString();
     const quotes = rows.map(row => normalizeKotakQuote(row, receivedAt));
     const byToken = new Map(quotes.map(q => [`${q.exchange}|${q.instrumentToken}`, q]));
@@ -66,7 +66,7 @@ app.get('/api/market/:symbol', async (req, res, next) => {
     const instrument = instruments.find(x => x.symbol.toLowerCase() === req.params.symbol.toLowerCase());
     if (!instrument) return res.status(404).json({ error: 'Instrument is not configured from Kotak scrip master.' });
     const result = await getKotakQuotes([instrument.neoSymbol], 'all');
-    const rows = Array.isArray(result) ? result : Array.isArray(result?.data) ? result.data : [];
+    const rows = extractKotakQuoteRows(result);
     if (!rows.length) return res.status(502).json({ error: 'Kotak Neo returned no quote for this instrument.' });
     const quote = normalizeKotakQuote(rows[0]);
     res.json({ provider: 'KOTAK_NEO', ...instrument, quote, indicators: null, signalEligible: quote.tradableForSignals });
