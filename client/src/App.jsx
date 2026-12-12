@@ -11,7 +11,8 @@ function Stat({ label, value, detail, icon: Icon, tone = '' }) {
 
 function App() {
   const [universe, setUniverse] = useState({ stocks: [], indices: [], source: 'Loading demo feed…' });
-  const [trades, setTrades] = useState([]);\n  const [signals, setSignals] = useState([]);
+  const [trades, setTrades] = useState([]);
+  const [signals, setSignals] = useState([]);
   const [selected, setSelected] = useState('RELIANCE');
   const [detail, setDetail] = useState(null);
   const [tab, setTab] = useState('overview');
