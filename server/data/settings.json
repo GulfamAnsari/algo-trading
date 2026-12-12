@@ -1,0 +1,11 @@
+{
+  "mode": "paper",
+  "universe": "NIFTY 50",
+  "capital": 100000,
+  "riskPerTradePct": 0.5,
+  "maxDailyLossPct": 1.5,
+  "maxTradesPerDay": 3,
+  "maxConcurrentPositions": 2,
+  "minimumRiskReward": 1.5,
+  "liveTradingEnabled": false
+}
