@@ -8,10 +8,19 @@ const request = async (url, options = {}) => {
   if (!response.ok) throw new Error((data && data.error) || (data && data.message) || `Request failed (${response.status})`);
   return data;
 };
+
+// Keep named exports as well as the api object: existing screens may import either form.
+export const kotakStatus = () => request('/api/kotak/status');
+export const kotakLogin = payload => request('/api/kotak/login', { method: 'POST', body: JSON.stringify(payload) });
+export const getKotakStatus = kotakStatus;
+export const loginKotakNeo = kotakLogin;
+
 export const api = {
   health: () => request('/api/health'),
-  kotakStatus: () => request('/api/kotak/status'),
-  kotakLogin: payload => request('/api/kotak/login', { method: 'POST', body: JSON.stringify(payload) }),
+  kotakStatus,
+  kotakLogin,
+  getKotakStatus,
+  loginKotakNeo,
   instruments: () => request('/api/kotak/instruments'),
   quotes: payload => request('/api/kotak/quotes', { method: 'POST', body: JSON.stringify(payload) }),
   historical: payload => request('/api/kotak/historical', { method: 'POST', body: JSON.stringify(payload) }),
