@@ -1,60 +1,78 @@
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
-import { getUniverse } from './market.js';
 import { calculateIndicators } from './indicators.js';
 import { readJson, writeJson } from './storage.js';
 import { validatePaperOrder } from './risk.js';
 import { scoreInstrument } from './strategy.js';
 import { kotakStatus, loginKotakNeo, getKotakQuotes, getKotakHistorical, getKotakInstrumentMaster } from './kotakNeo.js';
+import { getConfiguredInstruments, normalizeKotakQuote } from './market.js';
 
 const app = express();
 const PORT = Number(process.env.PORT || 4000);
 const HOST = process.env.HOST || '127.0.0.1';
+app.disable('x-powered-by');
+app.use(cors({ origin: (process.env.CORS_ORIGIN || 'http://localhost:5173').split(',').map(x => x.trim()) }));
+app.use(express.json({ limit: '64kb' }));
 
-async function getMarketUniverse() {
-  const cached = await readJson('candles.json', null);
-  const today = new Date().toISOString().slice(0, 10);
-  if (cached?.date === today && cached.universe) return cached.universe;
-  const universe = getUniverse();
-  await writeJson('candles.json', { date: today, source: universe.source, universe });
-  return universe;
-}
-app.use(cors());
-app.use(express.json({ limit: '1mb' }));
-
-app.get('/api/health', (_req, res) => res.json({ ok: true, app: 'algo-trading-workbench', mode: 'paper', liveTradingEnabled: false }));
+app.get('/api/health', (_req, res) => res.json({ ok: true, app: 'algo-trading-workbench', marketDataMode: 'KOTAK_NEO_ONLY', tradingMode: 'PAPER_ONLY', liveTradingEnabled: false }));
 app.get('/api/kotak/status', (_req, res) => res.json(kotakStatus()));
 app.post('/api/kotak/login', async (req, res, next) => {
-  try {
-    const result = await loginKotakNeo({ totp: req.body.totp, mpin: req.body.mpin });
-    res.json(result);
-  } catch (e) { next(e); }
+  try { res.json(await loginKotakNeo({ totp: req.body.totp, mpin: req.body.mpin })); } catch (e) { next(e); }
 });
 app.get('/api/kotak/instruments', async (_req, res, next) => {
   try { res.json(await getKotakInstrumentMaster()); } catch (e) { next(e); }
 });
 app.post('/api/kotak/quotes', async (req, res, next) => {
-  try { res.json(await getKotakQuotes(req.body.instruments, req.body.filter || 'all')); } catch (e) { next(e); }
+  try {
+    const result = await getKotakQuotes(req.body.instruments, req.body.filter || 'all');
+    const rows = Array.isArray(result) ? result : Array.isArray(result?.data) ? result.data : [];
+    const receivedAt = new Date().toISOString();
+    res.json({ provider: 'KOTAK_NEO', receivedAt, quotes: rows.map(row => normalizeKotakQuote(row, receivedAt)), liveOrdersEnabled: false });
+  } catch (e) { next(e); }
 });
 app.post('/api/kotak/historical', async (req, res, next) => {
-  try { res.json(await getKotakHistorical(req.body)); } catch (e) { next(e); }
+  try {
+    const result = await getKotakHistorical(req.body);
+    const rows = result?.data?.candles;
+    if (!Array.isArray(rows)) return res.status(502).json({ error: 'Kotak Neo historical response did not contain a candles array.', provider: 'KOTAK_NEO' });
+    const candles = rows.map(row => {
+      if (!Array.isArray(row) || row.length < 6) throw new Error('Kotak Neo returned a malformed candle row.');
+      const [time, open, high, low, close, volume, oi] = row;
+      const values = [open, high, low, close, volume].map(Number);
+      if (!time || !values.every(Number.isFinite) || values[0] <= 0 || values[1] < values[2] || values[4] < 0) throw new Error('Kotak Neo returned an invalid candle.');
+      return { time, open: values[0], high: values[1], low: values[2], close: values[3], volume: values[4], openInterest: oi ?? null, source: 'KOTAK_NEO' };
+    });
+    res.json({ provider: 'KOTAK_NEO', interval: result.interval || req.body.interval, candles, count: candles.length });
+  } catch (e) { next(e); }
 });
 
 app.get('/api/market/universe', async (_req, res, next) => {
   try {
-    const universe = await getMarketUniverse();
-    res.json({ source: universe.source, stocks: universe.stocks.map(({ candles, ...stock }) => ({ ...stock, candles: candles.slice(-80) })), indices: universe.indices.map(({ candles, ...index }) => ({ ...index, candles: candles.slice(-80) })) });
+    const instruments = getConfiguredInstruments();
+    if (!instruments.length) return res.status(503).json({ error: 'No real instruments configured. Set KOTAK_NEO_INSTRUMENTS using pSymbol values from the Kotak scrip master.', source: null, stocks: [], indices: [] });
+    const result = await getKotakQuotes(instruments.map(x => x.neoSymbol), 'all');
+    const rows = Array.isArray(result) ? result : Array.isArray(result?.data) ? result.data : [];
+    const receivedAt = new Date().toISOString();
+    const quotes = rows.map(row => normalizeKotakQuote(row, receivedAt));
+    const byToken = new Map(quotes.map(q => [`${q.exchange}|${q.instrumentToken}`, q]));
+    const mapped = instruments.map(instrument => ({ ...instrument, quote: byToken.get(instrument.neoSymbol) || quotes.find(q => q.instrumentToken === instrument.neoSymbol.split('|')[1]) || null }));
+    res.json({ provider: 'KOTAK_NEO', receivedAt, source: 'KOTAK NEO API', marketDataValid: mapped.length > 0 && mapped.every(x => x.quote?.valid), signalEligible: mapped.length > 0 && mapped.every(x => x.quote?.tradableForSignals), instruments: mapped, quotes, liveOrdersEnabled: false });
   } catch (e) { next(e); }
 });
 app.get('/api/market/:symbol', async (req, res, next) => {
   try {
-    const universe = await getMarketUniverse();
-    const item = [...universe.stocks, ...universe.indices].find(x => x.symbol.toLowerCase() === req.params.symbol.toLowerCase());
-    if (!item) return res.status(404).json({ error: 'Symbol not found in demo universe.' });
-    res.json({ source: universe.source, ...item, indicators: calculateIndicators(item.candles) });
+    const instruments = getConfiguredInstruments();
+    const instrument = instruments.find(x => x.symbol.toLowerCase() === req.params.symbol.toLowerCase());
+    if (!instrument) return res.status(404).json({ error: 'Instrument is not configured from Kotak scrip master.' });
+    const result = await getKotakQuotes([instrument.neoSymbol], 'all');
+    const rows = Array.isArray(result) ? result : Array.isArray(result?.data) ? result.data : [];
+    if (!rows.length) return res.status(502).json({ error: 'Kotak Neo returned no quote for this instrument.' });
+    const quote = normalizeKotakQuote(rows[0]);
+    res.json({ provider: 'KOTAK_NEO', ...instrument, quote, indicators: null, signalEligible: quote.tradableForSignals });
   } catch (e) { next(e); }
 });
+app.get('/api/signals', (_req, res) => res.status(503).json({ error: 'Signals are disabled until verified, timestamped Kotak historical candles and live quote freshness are available. No demo or stale data is scored.', signals: [], provider: 'KOTAK_NEO' }));
 app.get('/api/settings', async (_req, res, next) => { try { res.json(await readJson('settings.json', {})); } catch (e) { next(e); } });
 app.put('/api/settings', async (req, res, next) => {
   try {
@@ -64,14 +82,6 @@ app.put('/api/settings', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 app.get('/api/trades', async (_req, res, next) => { try { res.json(await readJson('trades.json', [])); } catch (e) { next(e); } });
-app.get('/api/signals', async (_req, res, next) => {
-  try {
-    const universe = await getMarketUniverse();
-    const signals = universe.stocks.map(scoreInstrument).sort((a, b) => b.score - a.score);
-    res.json({ source: universe.source, scoring: 'rule-based; not probability', signals });
-  } catch (e) { next(e); }
-});
-
 app.post('/api/paper/orders', async (req, res, next) => {
   try {
     const order = req.body;
@@ -81,23 +91,16 @@ app.post('/api/paper/orders', async (req, res, next) => {
     const risk = validatePaperOrder(order, settings, trades, openTrades);
     if (!risk.valid) return res.status(400).json({ error: 'Order rejected by risk controls.', risk });
     const now = new Date().toISOString();
-    const trade = {
-      id: crypto.randomUUID(), symbol: String(order.symbol || '').toUpperCase(),
-      side: order.side, entry: Number(order.entry), stopLoss: Number(order.stopLoss),
-      target: Number(order.target), quantity: risk.quantity, riskReward: risk.riskReward,
-      riskBudget: risk.riskBudget, status: 'OPEN', mode: 'PAPER',
-      createdAt: now, updatedAt: now, pnl: 0
-    };
+    const trade = { id: crypto.randomUUID(), symbol: String(order.symbol || '').toUpperCase(), side: order.side, entry: Number(order.entry), stopLoss: Number(order.stopLoss), target: Number(order.target), quantity: risk.quantity, riskReward: risk.riskReward, riskBudget: risk.riskBudget, status: 'OPEN', mode: 'PAPER', createdAt: now, updatedAt: now, pnl: 0 };
     if (!trade.symbol) return res.status(400).json({ error: 'Symbol is required.' });
-    trades.unshift(trade);
-    await writeJson('trades.json', trades);
     const orders = await readJson('orders.json', []);
+    trades.unshift(trade);
     orders.unshift({ id: crypto.randomUUID(), tradeId: trade.id, symbol: trade.symbol, side: trade.side, type: 'PAPER_MARKET', status: 'SIMULATED_FILLED', quantity: trade.quantity, price: trade.entry, createdAt: now });
+    await writeJson('trades.json', trades);
     await writeJson('orders.json', orders);
     res.status(201).json({ trade, risk });
   } catch (e) { next(e); }
 });
-
 app.post('/api/paper/trades/:id/close', async (req, res, next) => {
   try {
     const exitPrice = Number(req.body.exitPrice);
@@ -115,9 +118,9 @@ app.post('/api/paper/trades/:id/close', async (req, res, next) => {
     res.json(trade);
   } catch (e) { next(e); }
 });
-
 app.use((err, _req, res, _next) => {
-  console.error(err);
-  res.status(500).json({ error: 'Internal server error.' });
+  const message = err?.name === 'AbortError' ? 'Kotak Neo request timed out.' : err?.message || 'Internal server error.';
+  console.error('[api-error]', message);
+  res.status(502).json({ error: message, provider: 'KOTAK_NEO' });
 });
 app.listen(PORT, HOST, () => console.log(`API listening on http://${HOST}:${PORT}`));
