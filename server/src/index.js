@@ -486,6 +486,9 @@ app.use((err, _req, res, _next) => {
   res.status(502).json({ error: message, provider: 'KOTAK_NEO' });
 });
 async function executePaperSignalCycle(session) {
+  const local = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
+  const minutes = local.getHours() * 60 + local.getMinutes();
+  if (local.getDay() === 0 || local.getDay() === 6 || minutes < 9 * 60 + 20 || minutes >= 15 * 60) return { skipped: true, reason: 'Outside the strategy entry window (09:20–15:00 IST).' };
   const response = await fetch(`http://127.0.0.1:${PORT}/api/signals?universe=${encodeURIComponent(session.universe)}`);
   if (!response.ok) throw new Error(`Signal scan failed with HTTP ${response.status}.`);
   const payload = await response.json();
