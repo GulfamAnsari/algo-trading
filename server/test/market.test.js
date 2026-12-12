@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeKotakQuote, extractKotakQuoteRows, getConfiguredInstruments } from '../src/market.js';
+import { chunkKotakQuoteInstruments } from '../src/kotakNeo.js';
 
 test('rejects Kotak quote with invalid 1900 source timestamp', () => {
   const quote = normalizeKotakQuote({ ltp: 100, ohlc: { open: 99, high: 101, low: 98, close: 99 }, lstup_time: 'Mon Jan 01 1900 00:00:00 GMT+0000' });
@@ -30,4 +31,12 @@ test('validates configured Neo symbols and rejects duplicates', () => {
   process.env.KOTAK_NEO_INSTRUMENTS = JSON.stringify([{ symbol: 'A', neoSymbol: 'nse_cm|ABC' }, { symbol: 'A', neoSymbol: 'nse_cm|XYZ' }]);
   assert.throws(() => getConfiguredInstruments(), /Duplicate/);
   if (previous === undefined) delete process.env.KOTAK_NEO_INSTRUMENTS; else process.env.KOTAK_NEO_INSTRUMENTS = previous;
+});
+
+test('splits quote requests into batches of at most 100 instruments', () => {
+  const instruments = Array.from({ length: 237 }, (_, index) => `nse_cm|${index + 1}`);
+  const batches = chunkKotakQuoteInstruments(instruments);
+  assert.deepEqual(batches.map(batch => batch.length), [100, 100, 37]);
+  assert.deepEqual(batches.flat(), instruments);
+  assert.throws(() => chunkKotakQuoteInstruments(instruments, 101), /between 1 and 100/);
 });
