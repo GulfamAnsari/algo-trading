@@ -34,6 +34,7 @@ export default function App() {
   const [liveConfirmation, setLiveConfirmation] = useState('');
   const [strategyBusy, setStrategyBusy] = useState(false);
   const [strategyMessage, setStrategyMessage] = useState('');
+  const [universeBusy, setUniverseBusy] = useState(false);
 
   const refresh = useCallback(async () => {
     setLoading(true); setError('');
@@ -75,6 +76,18 @@ export default function App() {
       setPaperStopLoss(''); setPaperTarget(''); await refresh();
     } catch (e) { setPaperMessage(e.message); }
     finally { setPaperBusy(false); }
+  };
+
+  const syncUniverses = async () => {
+    setUniverseBusy(true); setStrategyMessage('Downloading official NIFTY constituent lists and mapping Kotak scrips…');
+    try {
+      const result = await api.refreshUniverses();
+      const config = await api.tradingConfig();
+      setTradingConfig(config);
+      setSelectedUniverse(current => current && config.universes.some(item => item.id === current && item.available) ? current : 'NIFTY50');
+      setStrategyMessage(result.message + ' Mapped ' + result.universes.mappedInstruments + ' unique stocks.');
+    } catch (e) { setStrategyMessage(e.message); }
+    finally { setUniverseBusy(false); }
   };
 
   const startStrategy = async () => {
@@ -169,7 +182,7 @@ export default function App() {
         {market && <><div className="meta-line">Last API response: {dateTime(market.receivedAt)} · Source: {market.source}</div><div className="table-wrap"><table><thead><tr><th>INSTRUMENT</th><th>LTP</th><th>CHANGE</th><th>OPEN</th><th>HIGH</th><th>LOW</th><th>SOURCE TIME</th><th>QUALITY</th></tr></thead><tbody>{market.instruments.map(item => { const q=item.quote; return <tr key={item.symbol}><td><b>{item.name}</b><small className="subcell">{item.symbol} · {item.neoSymbol}</small></td><td>{money(q?.ltp)}</td><td className={Number(q?.change)>=0?'positive':'negative'}>{money(q?.change)}</td><td>{money(q?.ohlc?.open)}</td><td>{money(q?.ohlc?.high)}</td><td>{money(q?.ohlc?.low)}</td><td>{dateTime(q?.sourceTimestamp)}</td><td><span className={q?.tradableForSignals?'status-open':'status-closed'}>{q?.dataQuality || 'NO QUOTE'}</span></td></tr>; })}</tbody></table></div></>}
       </section>
       <section className="panel strategy-panel">
-        <div className="panel-heading"><div><span className="eyebrow">AUTOMATED STRATEGY</span><h2>Trading control center</h2><p>Select your stock universe, define the stop-loss distance and start the strategy engine.</p></div><span className={tradingConfig?.session?.running ? 'tag green' : 'tag'}>{tradingConfig?.session?.running ? 'STRATEGY RUNNING' : 'ENGINE STOPPED'}</span></div>
+        <div className="panel-heading"><div><span className="eyebrow">AUTOMATED STRATEGY</span><h2>Trading control center</h2><p>Select your stock universe, define the stop-loss distance and start the strategy engine.</p></div><div className="strategy-heading-actions"><button type="button" className="sync-universe-button" onClick={syncUniverses} disabled={universeBusy || !!tradingConfig?.session?.running || !status?.authenticated}>{universeBusy ? 'Syncing…' : '↻ Sync NIFTY lists'}</button><span className={tradingConfig?.session?.running ? 'tag green' : 'tag'}>{tradingConfig?.session?.running ? 'STRATEGY RUNNING' : 'ENGINE STOPPED'}</span></div></div>
         <div className="strategy-controls">
           <div className="strategy-field"><label>Execution mode</label><div className="mode-switch">
             <button type="button" className={tradingMode === 'PAPER' ? 'mode-option selected paper' : 'mode-option'} onClick={() => setTradingMode('PAPER')} disabled={!!tradingConfig?.session?.running}>Paper trading</button>
