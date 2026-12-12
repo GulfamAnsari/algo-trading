@@ -7,7 +7,7 @@ import { validatePaperOrder } from './risk.js';
 import { scoreInstrument } from './strategy.js';
 import { kotakStatus, loginKotakNeo, getKotakQuotes, getKotakHistorical, getKotakInstrumentMaster, placeKotakOrder, placeKotakStopMarketOrder, getKotakOrderBook, getKotakTradeBook, cancelKotakOrder } from './kotakNeo.js';
 import { getConfiguredInstruments, normalizeKotakQuote, extractKotakQuoteRows } from './market.js';
-import { refreshKotakNseMaster, searchKotakNseMaster } from './instrumentMaster.js';
+import { refreshKotakNseMaster, searchKotakNseMaster, refreshNiftyUniverses } from './instrumentMaster.js';
 import { armLiveTrading, disarmLiveTrading, liveTradingStatus, requireLiveTradingArmed } from './liveGate.js';
 
 const parseCandleEpoch = value => {
@@ -335,6 +335,13 @@ app.get('/api/signals', async (_req, res, next) => {
       return { ...signal, side: signal.side, orderSide: direction > 0 ? 'BUY' : 'SELL', entryReference: entry, stopLossReference: Number((entry - direction * atrDistance).toFixed(2)), targetReference: Number((entry + direction * atrDistance * 1.6667).toFixed(2)), quoteTimestamp: quote.sourceTimestamp, quoteQuality: quote.dataQuality, executable: true };
     });
     res.json({ provider: 'KOTAK_NEO', universe: requestedUniverse, timeframe: '5min', generatedAt: new Date().toISOString(), count: signals.length, signals: signals.sort((a,b) => b.score-a.score), rejected: output.filter(item => !item.executable), failures });
+  } catch (e) { next(e); }
+});
+app.post('/api/trading/universes/refresh', async (_req, res, next) => {
+  try {
+    const master = await refreshKotakNseMaster();
+    const universes = await refreshNiftyUniverses();
+    res.json({ master, universes, message: 'Official NIFTY constituent lists downloaded and mapped to Kotak Neo scrips.' });
   } catch (e) { next(e); }
 });
 app.get('/api/trading/config', async (_req, res, next) => {
