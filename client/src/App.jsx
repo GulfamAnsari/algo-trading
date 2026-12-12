@@ -27,12 +27,20 @@ export default function App() {
   const [paperTarget, setPaperTarget] = useState('');
   const [paperBusy, setPaperBusy] = useState(false);
   const [paperMessage, setPaperMessage] = useState('');
+  const [tradingConfig, setTradingConfig] = useState(null);
+  const [tradingMode, setTradingMode] = useState('PAPER');
+  const [selectedUniverse, setSelectedUniverse] = useState('');
+  const [stopLossPct, setStopLossPct] = useState('1');
+  const [liveConfirmation, setLiveConfirmation] = useState('');
+  const [strategyBusy, setStrategyBusy] = useState(false);
+  const [strategyMessage, setStrategyMessage] = useState('');
 
   const refresh = useCallback(async () => {
     setLoading(true); setError('');
     try {
       const s = await api.kotakStatus();
       setStatus(s);
+      try { const config = await api.tradingConfig(); setTradingConfig(config); setSelectedUniverse(current => current || config.session?.universe || config.universes?.find(item => item.available)?.id || 'CUSTOM'); if (config.session?.running) { setTradingMode(config.session.mode); setStopLossPct(String(config.session.stopLossPct)); } } catch (configError) { console.warn('Trading configuration unavailable:', configError.message); }
       const t = await api.trades();
       setTrades(t);
       if (s.authenticated) {
@@ -67,6 +75,27 @@ export default function App() {
       setPaperStopLoss(''); setPaperTarget(''); await refresh();
     } catch (e) { setPaperMessage(e.message); }
     finally { setPaperBusy(false); }
+  };
+
+  const startStrategy = async () => {
+    setStrategyBusy(true); setStrategyMessage('');
+    try {
+      if (tradingMode === 'LIVE') await api.armLive(liveConfirmation);
+      const result = await api.startTrading({ mode: tradingMode, universe: selectedUniverse, stopLossPct: Number(stopLossPct) });
+      setTradingConfig(current => ({ ...current, session: result.session }));
+      setStrategyMessage(result.message);
+      setLiveConfirmation('');
+    } catch (e) { setStrategyMessage(e.message); }
+    finally { setStrategyBusy(false); }
+  };
+  const stopStrategy = async () => {
+    setStrategyBusy(true); setStrategyMessage('');
+    try {
+      const result = await api.stopTrading();
+      setTradingConfig(current => ({ ...current, session: result.session, live: { ...current?.live, armed: false } }));
+      setStrategyMessage(result.message);
+    } catch (e) { setStrategyMessage(e.message); }
+    finally { setStrategyBusy(false); }
   };
 
   const refreshMaster = async () => {
@@ -109,7 +138,7 @@ export default function App() {
     </aside>
     <main className="main">
       <header className="topbar"><div><span className="eyebrow">INDIA · KOTAK NEO</span><h1>Market data monitor</h1></div><div className="top-actions"><div className="feed-status"><i/> KOTAK NEO API ONLY</div><button className="icon-btn" onClick={refresh} disabled={loading}>{loading ? '…' : '↻'}</button><div className="date-label">PAPER ONLY</div></div></header>
-      <div className="warning-banner"><b>LIVE DATA MODE</b><span>Only Kotak Neo API responses are displayed. Quotes are not assumed fresh merely because the REST request succeeded. No live orders are enabled.</span></div>
+      <div className="warning-banner"><b>LIVE DATA MODE</b><span>Only Kotak Neo API responses are displayed. Quotes are not assumed fresh merely because the REST request succeeded. Strategy mode is selected below; live execution requires explicit server-side enablement and arming.</span></div>
       {error && <div className="alert error">{error}<button onClick={() => setError('')}>Dismiss</button></div>}
       <section className="stats-grid">
         <Stat label="API CONFIGURED" value={status?.configured ? 'YES' : 'NO'} detail="Local server credentials" />
@@ -139,6 +168,28 @@ export default function App() {
         {!market && <div className="empty-state"><b>No market snapshot loaded</b><span>Authenticate and configure KOTAK_NEO_INSTRUMENTS in the server .env file.</span></div>}
         {market && <><div className="meta-line">Last API response: {dateTime(market.receivedAt)} · Source: {market.source}</div><div className="table-wrap"><table><thead><tr><th>INSTRUMENT</th><th>LTP</th><th>CHANGE</th><th>OPEN</th><th>HIGH</th><th>LOW</th><th>SOURCE TIME</th><th>QUALITY</th></tr></thead><tbody>{market.instruments.map(item => { const q=item.quote; return <tr key={item.symbol}><td><b>{item.name}</b><small className="subcell">{item.symbol} · {item.neoSymbol}</small></td><td>{money(q?.ltp)}</td><td className={Number(q?.change)>=0?'positive':'negative'}>{money(q?.change)}</td><td>{money(q?.ohlc?.open)}</td><td>{money(q?.ohlc?.high)}</td><td>{money(q?.ohlc?.low)}</td><td>{dateTime(q?.sourceTimestamp)}</td><td><span className={q?.tradableForSignals?'status-open':'status-closed'}>{q?.dataQuality || 'NO QUOTE'}</span></td></tr>; })}</tbody></table></div></>}
       </section>
+      <section className="panel strategy-panel">
+        <div className="panel-heading"><div><span className="eyebrow">AUTOMATED STRATEGY</span><h2>Trading control center</h2><p>Select your stock universe, define the stop-loss distance and start the strategy engine.</p></div><span className={tradingConfig?.session?.running ? 'tag green' : 'tag'}>{tradingConfig?.session?.running ? 'STRATEGY RUNNING' : 'ENGINE STOPPED'}</span></div>
+        <div className="strategy-controls">
+          <div className="strategy-field"><label>Execution mode</label><div className="mode-switch">
+            <button type="button" className={tradingMode === 'PAPER' ? 'mode-option selected paper' : 'mode-option'} onClick={() => setTradingMode('PAPER')} disabled={!!tradingConfig?.session?.running}>Paper trading</button>
+            <button type="button" className={tradingMode === 'LIVE' ? 'mode-option selected live' : 'mode-option'} onClick={() => setTradingMode('LIVE')} disabled={!!tradingConfig?.session?.running}>Live trading</button>
+          </div><small>Paper simulates entries and exits. Live sends actual MIS orders through Kotak Neo.</small></div>
+          <div className="strategy-field"><label htmlFor="universe-select">Stock universe</label><select id="universe-select" value={selectedUniverse} onChange={e => setSelectedUniverse(e.target.value)} disabled={!!tradingConfig?.session?.running}>
+            {(tradingConfig?.universes || []).map(item => <option key={item.id} value={item.id} disabled={!item.available}>{item.label} · {item.count} mapped</option>)}
+          </select><small>Only instruments mapped to the selected universe are scanned.</small></div>
+          <div className="strategy-field"><label htmlFor="stop-pct">Stop-loss (%)</label><div className="percent-input"><input id="stop-pct" type="number" min="0.1" max="5" step="0.1" value={stopLossPct} onChange={e => setStopLossPct(e.target.value)} disabled={!!tradingConfig?.session?.running}/><span>%</span></div><small>Target is set at 1.5× stop distance.</small></div>
+        </div>
+        {tradingMode === 'LIVE' && !tradingConfig?.session?.running && <div className="live-confirm-panel"><b>Live execution confirmation</b><p>Requires KOTAK_NEO_LIVE_ORDERS=true and KOTAK_NEO_AUTO_EXECUTION=true on the server. Live arming expires after 15 minutes.</p><label>Type exactly: I UNDERSTAND LIVE ORDERS<input value={liveConfirmation} onChange={e => setLiveConfirmation(e.target.value)} placeholder="I UNDERSTAND LIVE ORDERS" autoComplete="off"/></label></div>}
+        {tradingConfig?.session?.running && <div className="running-session"><span className="pulse-dot"/><div><b>{tradingConfig.session.mode === 'LIVE' ? 'Live strategy active' : 'Paper strategy active'}</b><small>{tradingConfig.session.universe} · {tradingConfig.session.instrumentCount} instruments · {tradingConfig.session.stopLossPct}% stop-loss · Started {dateTime(tradingConfig.session.startedAt)}</small></div></div>}
+        <div className="strategy-actions">{tradingConfig?.session?.running
+          ? <button type="button" className="stop-button" onClick={stopStrategy} disabled={strategyBusy}>{strategyBusy ? 'Stopping…' : 'Stop strategy'}</button>
+          : <button type="button" className={tradingMode === 'LIVE' ? 'live-start-button' : 'primary-button'} onClick={startStrategy} disabled={strategyBusy || !status?.authenticated || !selectedUniverse || !Number.isFinite(Number(stopLossPct)) || Number(stopLossPct) < 0.1 || Number(stopLossPct) > 5 || (tradingMode === 'LIVE' && liveConfirmation !== 'I UNDERSTAND LIVE ORDERS')}>{strategyBusy ? 'Starting…' : tradingMode === 'LIVE' ? 'Start actual trading' : 'Start paper trading'}</button>}
+          <span className="strategy-footnote">{tradingMode === 'LIVE' ? 'Real orders can result in financial loss.' : 'No broker orders are placed in paper mode.'}</span>
+        </div>
+        {strategyMessage && <div className="meta-line strategy-message">{strategyMessage}</div>}
+      </section>
+
       <section className="panel">
         <div className="panel-heading"><div><h2>Start paper trade</h2><p>Entry price is fetched from Kotak Neo and must pass source-timestamp validation. No broker order is sent.</p></div><span className="tag green">SIMULATED ONLY</span></div>
         <form onSubmit={createPaperTrade}>
@@ -165,7 +216,7 @@ export default function App() {
         <div className="meta-line">Closed-trade realized P&amp;L: ₹{money(pnl)}. This is a local simulation ledger, not broker-reconciled P&amp;L.</div>
         {trades.length>0 && <div className="table-wrap"><table><thead><tr><th>SYMBOL</th><th>SIDE</th><th>ENTRY</th><th>QTY</th><th>STATUS</th><th>P&amp;L</th></tr></thead><tbody>{trades.slice(0,20).map(t=><tr key={t.id}><td>{t.symbol}</td><td>{t.side}</td><td>{money(t.entry)}</td><td>{t.quantity}</td><td>{t.status}</td><td>{money(t.pnl)}</td></tr>)}</tbody></table></div>}
       </section>
-      <footer><span>KOTAK NEO API · NO SYNTHETIC MARKET DATA</span><span>LIVE ORDER PLACEMENT DISABLED</span><span>Last refresh: {dateTime(lastRefresh)}</span></footer>
+      <footer><span>KOTAK NEO API · NO SYNTHETIC MARKET DATA</span><span>{tradingConfig?.session?.mode === 'LIVE' && tradingConfig?.session?.running ? 'LIVE STRATEGY ACTIVE' : 'LIVE EXECUTION DISARMED'}</span><span>Last refresh: {dateTime(lastRefresh)}</span></footer>
     </main>
   </div>;
 }
