@@ -15,7 +15,7 @@ export function getConfiguredInstruments() {
     if (!symbol || !SYMBOL_PATTERN.test(neoSymbol)) throw new Error(`Invalid instrument configuration for ${item.symbol || 'unknown'}.`);
     if (seen.has(symbol)) throw new Error(`Duplicate configured instrument: ${symbol}.`);
     seen.add(symbol);
-    return { symbol, name: String(item.name || symbol), sector: String(item.sector || 'Unclassified'), neoSymbol };
+    const universes = Array.isArray(item.universes) ? item.universes.map(value => String(value).trim().toUpperCase()).filter(value => ['NIFTY50', 'NIFTY100'].includes(value)) : [];\n    return { symbol, name: String(item.name || symbol), sector: String(item.sector || 'Unclassified'), neoSymbol, universes, universe: universes[0] || 'CUSTOM' };
   });
 }
 
