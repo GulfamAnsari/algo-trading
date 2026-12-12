@@ -163,10 +163,10 @@ async function executeGeneratedLiveSignals() {
     readJson('settings.json', {}), readJson('orders.json', []), readJson('live-positions.json', [])
   ]);
   const liveTrades = positions.map(item => ({ ...item, createdAt: item.createdAt, status: item.status, pnl: Number(item.pnl || 0) }));
-  const openPositions = positions.filter(item => item.status === 'OPEN' && Number(item.filledQuantity || 0) > 0);
+  const openPositions = positions.filter(item => item.status === 'OPEN' && Number(item.filledQuantity || 0) > 0);\n  const pendingEntries = orders.filter(item => ['LIVE_SIGNAL_ENTRY', 'LIVE_LIMIT'].includes(item.type) && item.status === 'SUBMITTED');\n  const todayKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());\n  const entriesToday = orders.filter(item => ['LIVE_SIGNAL_ENTRY', 'LIVE_LIMIT'].includes(item.type) && item.createdAt && new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(item.createdAt)) === todayKey).length;\n  if (entriesToday >= 3) return { skipped: true, reason: 'Maximum three live entry orders per day reached.' };
   const submitted = [];
   for (const signal of candidates) {
-    if (submitted.length >= 1 || openPositions.length + submitted.length >= 2) break;
+    if (submitted.length >= 1 || openPositions.length + pendingEntries.length + submitted.length >= 2) break;
     const alreadyAttempted = orders.some(item => item.type === 'LIVE_SIGNAL_ENTRY' && item.symbol === signal.symbol && Date.now() - Date.parse(item.createdAt || 0) < 24 * 60 * 60 * 1000);
     if (alreadyAttempted) continue;
     const instrument = getConfiguredInstruments().find(item => item.symbol === signal.symbol);
@@ -431,8 +431,14 @@ app.use((err, _req, res, _next) => {
   res.status(502).json({ error: message, provider: 'KOTAK_NEO' });
 });
 setInterval(async () => {
-  if (process.env.KOTAK_NEO_AUTO_EXECUTION !== 'true' || !liveTradingStatus().armed) return;
-  if (Date.now() - lastAutomaticCycleAt < 5 * 60 * 1000) return;
+  if (!liveTradingStatus().armed) return;
+  try {
+    const reconciliation = await fetch(`http://127.0.0.1:${PORT}/api/live/reconcile`, { method: 'POST' });
+    if (!reconciliation.ok) console.error('[live-reconcile] HTTP', reconciliation.status);
+  } catch (error) {
+    console.error('[live-reconcile] failed:', error.message);
+  }
+  if (process.env.KOTAK_NEO_AUTO_EXECUTION !== 'true' || Date.now() - lastAutomaticCycleAt < 5 * 60 * 1000) return;
   lastAutomaticCycleAt = Date.now();
   try {
     const result = await executeGeneratedLiveSignals();
