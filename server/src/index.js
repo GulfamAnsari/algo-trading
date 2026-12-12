@@ -93,14 +93,23 @@ app.put('/api/settings', async (req, res, next) => {
 app.get('/api/trades', async (_req, res, next) => { try { res.json(await readJson('trades.json', [])); } catch (e) { next(e); } });
 app.post('/api/paper/orders', async (req, res, next) => {
   try {
-    const order = req.body;
+    const requested = req.body || {};
+    const symbol = String(requested.symbol || '').trim().toUpperCase();
+    const instrument = getConfiguredInstruments().find(item => item.symbol === symbol);
+    if (!instrument) return res.status(400).json({ error: 'Choose an instrument configured from the Kotak scrip master.' });
+    const quoteResponse = await getKotakQuotes([instrument.neoSymbol], 'all');
+    const quoteRows = extractKotakQuoteRows(quoteResponse);
+    if (!quoteRows.length) return res.status(409).json({ error: 'Kotak Neo returned no quote. Paper order was not created.' });
+    const quote = normalizeKotakQuote(quoteRows[0]);
+    if (!quote.tradableForSignals) return res.status(409).json({ error: 'Paper order blocked: current Kotak quote is stale or invalid.', dataQuality: quote.dataQuality });
+    const order = { ...requested, symbol, entry: quote.ltp };
     const settings = await readJson('settings.json', {});
     const trades = await readJson('trades.json', []);
     const openTrades = trades.filter(t => t.status === 'OPEN');
     const risk = validatePaperOrder(order, settings, trades, openTrades);
     if (!risk.valid) return res.status(400).json({ error: 'Order rejected by risk controls.', risk });
     const now = new Date().toISOString();
-    const trade = { id: crypto.randomUUID(), symbol: String(order.symbol || '').toUpperCase(), side: order.side, entry: Number(order.entry), stopLoss: Number(order.stopLoss), target: Number(order.target), quantity: risk.quantity, riskReward: risk.riskReward, riskBudget: risk.riskBudget, status: 'OPEN', mode: 'PAPER', createdAt: now, updatedAt: now, pnl: 0 };
+    const trade = { id: crypto.randomUUID(), symbol: String(order.symbol || '').toUpperCase(), side: order.side, entry: Number(order.entry), stopLoss: Number(order.stopLoss), target: Number(order.target), quantity: risk.quantity, riskReward: risk.riskReward, riskBudget: risk.riskBudget, status: 'OPEN', mode: 'PAPER', entrySource: 'KOTAK_NEO', quoteTimestamp: quote.sourceTimestamp, createdAt: now, updatedAt: now, pnl: 0 };
     if (!trade.symbol) return res.status(400).json({ error: 'Symbol is required.' });
     const orders = await readJson('orders.json', []);
     trades.unshift(trade);
