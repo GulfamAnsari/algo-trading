@@ -148,3 +148,21 @@ export async function cancelKotakOrder(orderId) {
   if (result?.stat === 'Not_Ok') throw new Error(result?.emsg || 'Kotak rejected the cancel request.');
   return result;
 }
+
+
+export async function placeKotakStopMarketOrder({ tradingSymbol, side, quantity, triggerPrice, product = 'MIS' }) {
+  if (!/^[A-Z0-9&._-]+$/.test(String(tradingSymbol || ''))) throw new Error('Invalid Kotak trading symbol.');
+  if (!['BUY', 'SELL'].includes(side)) throw new Error('Side must be BUY or SELL.');
+  if (!Number.isSafeInteger(Number(quantity)) || Number(quantity) <= 0) throw new Error('Stop quantity must be a positive integer.');
+  if (!Number.isFinite(Number(triggerPrice)) || Number(triggerPrice) <= 0) throw new Error('A positive SL-M trigger price is required.');
+  if (product !== 'MIS') throw new Error('Only MIS intraday product is allowed by this live integration.');
+  const payload = {
+    am: 'NO', dq: '0', es: 'nse_cm', mp: '0', pc: product, pf: 'N',
+    pr: '0', pt: 'SL-M', qt: String(Number(quantity)), rt: 'DAY',
+    tp: String(Number(triggerPrice)), ts: String(tradingSymbol), tt: side === 'BUY' ? 'B' : 'S', os: 'NEOTRADEAPI'
+  };
+  const result = await tradingRequest('quick/order/rule/ms/place', payload);
+  const orderId = result?.nOrdNo || result?.data?.nOrdNo;
+  if (result?.stat === 'Not_Ok' || !orderId) throw new Error(result?.emsg || result?.message || 'Kotak did not confirm the SL-M order number.');
+  return { orderId: String(orderId), raw: result };
+}
