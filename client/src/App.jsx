@@ -84,7 +84,7 @@ export default function App() {
       const result = await api.refreshUniverses();
       const config = await api.tradingConfig();
       setTradingConfig(config);
-      setSelectedUniverse(current => current && config.universes.some(item => item.id === current && item.available) ? current : 'NIFTY50');
+      setSelectedUniverse(current => current && config.universes.some(item => item.id === current && item.available) ? current : (config.universes.find(item => item.id === 'NIFTY50' && item.available)?.id || config.universes.find(item => item.available)?.id || 'CUSTOM'));
       setStrategyMessage(result.message + ' Mapped ' + result.universes.mappedInstruments + ' unique stocks.');
     } catch (e) { setStrategyMessage(e.message); }
     finally { setUniverseBusy(false); }
