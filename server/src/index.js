@@ -150,11 +150,13 @@ app.post('/api/live/reconcile', async (_req, res, next) => {
 let lastAutomaticCycleAt = 0;
 async function executeGeneratedLiveSignals() {
   if (process.env.KOTAK_NEO_AUTO_EXECUTION !== 'true') return { skipped: true, reason: 'Automatic execution flag is disabled.' };
+  const session = await readJson('trading-session.json', { running: false });
+  if (!session.running || session.mode !== 'LIVE') return { skipped: true, reason: 'No active LIVE strategy session.' };
   requireLiveTradingArmed();
   const local = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
   const minutes = local.getHours() * 60 + local.getMinutes();
   if (local.getDay() === 0 || local.getDay() === 6 || minutes < 9 * 60 + 20 || minutes >= 15 * 60) return { skipped: true, reason: 'Outside the automatic entry window (09:20–15:00 IST).' };
-  const response = await fetch(`http://127.0.0.1:${PORT}/api/signals`);
+  const response = await fetch(`http://127.0.0.1:${PORT}/api/signals?universe=${encodeURIComponent(session.universe)}`);
   if (!response.ok) throw new Error(`Signal generation failed with HTTP ${response.status}.`);
   const payload = await response.json();
   const candidates = (payload.signals || []).filter(item => item.executable && item.score >= 80).sort((a, b) => b.score - a.score);
@@ -481,22 +483,54 @@ app.use((err, _req, res, _next) => {
   console.error('[api-error]', message);
   res.status(502).json({ error: message, provider: 'KOTAK_NEO' });
 });
+async function executePaperSignalCycle(session) {
+  const response = await fetch(`http://127.0.0.1:${PORT}/api/signals?universe=${encodeURIComponent(session.universe)}`);
+  if (!response.ok) throw new Error(`Signal scan failed with HTTP ${response.status}.`);
+  const payload = await response.json();
+  const candidates = (payload.signals || []).filter(item => item.executable && item.score >= 80).sort((a, b) => b.score - a.score);
+  const [settings, trades, orders] = await Promise.all([
+    readJson('settings.json', {}), readJson('trades.json', []), readJson('orders.json', [])
+  ]);
+  const openTrades = trades.filter(item => item.status === 'OPEN');
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const todayTrades = trades.filter(item => item.createdAt && new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(item.createdAt)) === today);
+  if (todayTrades.length >= 3 || openTrades.length >= 2) return { skipped: true, reason: 'Daily trade or concurrent-position limit reached.' };
+  let created = null;
+  for (const signal of candidates) {
+    if (openTrades.some(item => item.symbol === signal.symbol) || todayTrades.some(item => item.symbol === signal.symbol)) continue;
+    const entry = Number(signal.entryReference);
+    const direction = signal.orderSide === 'BUY' ? 1 : -1;
+    const distance = entry * Number(session.stopLossPct) / 100;
+    const stopLoss = Number((entry - direction * distance).toFixed(2));
+    const target = Number((entry + direction * distance * 1.5).toFixed(2));
+    const risk = validatePaperOrder({ symbol: signal.symbol, side: signal.orderSide, entry, stopLoss, target }, settings, trades, openTrades);
+    if (!risk.valid) continue;
+    const now = new Date().toISOString();
+    created = { id: crypto.randomUUID(), symbol: signal.symbol, side: signal.orderSide, entry, stopLoss, target, quantity: risk.quantity, riskReward: risk.riskReward, riskBudget: risk.riskBudget, status: 'OPEN', mode: 'PAPER', entrySource: 'KOTAK_NEO', quoteTimestamp: signal.quoteTimestamp, signalScore: signal.score, createdAt: now, updatedAt: now, pnl: 0 };
+    trades.unshift(created);
+    orders.unshift({ id: crypto.randomUUID(), tradeId: created.id, symbol: created.symbol, side: created.side, type: 'PAPER_SIGNAL_ENTRY', status: 'SIMULATED_FILLED', quantity: created.quantity, price: entry, stopLoss, target, signalScore: signal.score, createdAt: now });
+    await writeJson('trades.json', trades);
+    await writeJson('orders.json', orders);
+    break;
+  }
+  return { created, candidates: candidates.length, generatedAt: payload.generatedAt };
+}
+
 setInterval(async () => {
-  if (!liveTradingStatus().armed) return;
   try {
-    const reconciliation = await fetch(`http://127.0.0.1:${PORT}/api/live/reconcile`, { method: 'POST' });
-    if (!reconciliation.ok) console.error('[live-reconcile] HTTP', reconciliation.status);
-  } catch (error) {
-    console.error('[live-reconcile] failed:', error.message);
-  }
-  if (process.env.KOTAK_NEO_AUTO_EXECUTION !== 'true' || Date.now() - lastAutomaticCycleAt < 5 * 60 * 1000) return;
-  lastAutomaticCycleAt = Date.now();
-  try {
-    const result = await executeGeneratedLiveSignals();
-    if (result.submitted?.length) console.log('[live-auto] submitted', result.submitted.map(item => item.brokerOrderId));
-  } catch (error) {
-    console.error('[live-auto] cycle blocked:', error.message);
-  }
+    const session = await readJson('trading-session.json', { running: false });
+    if (!session.running || Date.now() - lastAutomaticCycleAt < 5 * 60 * 1000) return;
+    lastAutomaticCycleAt = Date.now();
+    if (session.mode === 'PAPER') {
+      const result = await executePaperSignalCycle(session);
+      await fetch(`http://127.0.0.1:${PORT}/api/paper/monitor`, { method: 'POST' });
+      if (result.created) console.log('[paper-auto] opened', result.created.symbol, result.created.side);
+    } else if (session.mode === 'LIVE' && liveTradingStatus().armed) {
+      try { await fetch(`http://127.0.0.1:${PORT}/api/live/reconcile`, { method: 'POST' }); } catch (error) { console.error('[live-reconcile]', error.message); }
+      const result = await executeGeneratedLiveSignals();
+      if (result.submitted?.length) console.log('[live-auto] submitted', result.submitted.map(item => item.brokerOrderId));
+    }
+  } catch (error) { console.error('[strategy-runner] cycle blocked:', error.message); }
 }, 60 * 1000);
 
 app.listen(PORT, HOST, () => console.log(`API listening on http://${HOST}:${PORT}`));
