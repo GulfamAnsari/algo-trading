@@ -22,6 +22,8 @@ export const api = {
   getKotakStatus,
   loginKotakNeo,
   instruments: () => request('/api/kotak/instruments'),
+  refreshInstrumentMaster: () => request('/api/kotak/instruments/refresh', { method: 'POST' }),
+  searchInstruments: q => request('/api/kotak/instruments/search?q=' + encodeURIComponent(q || '')),
   quotes: payload => request('/api/kotak/quotes', { method: 'POST', body: JSON.stringify(payload) }),
   historical: payload => request('/api/kotak/historical', { method: 'POST', body: JSON.stringify(payload) }),
   universe: () => request('/api/market/universe'),
