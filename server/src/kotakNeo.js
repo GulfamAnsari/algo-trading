@@ -65,17 +65,43 @@ async function marketGet(path) {
     headers: { Authorization: requiredEnv('KOTAK_NEO_API_TOKEN'), 'Content-Type': 'application/json' }
   });
 }
-export async function getKotakQuotes(instruments, filter = 'all') {
+export function chunkKotakQuoteInstruments(instruments, batchSize = 100) {
   if (!Array.isArray(instruments) || !instruments.length) throw new Error('Provide one or more exchange|instrument values.');
-  if (instruments.length > 100) throw new Error('Request at most 100 instruments per quote batch.');
+  if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 100) throw new Error('Kotak quote batch size must be between 1 and 100.');
+  const chunks = [];
+  for (let index = 0; index < instruments.length; index += batchSize) chunks.push(instruments.slice(index, index + batchSize));
+  return chunks;
+}
+
+function quoteRowsFromResponse(response) {
+  if (Array.isArray(response)) return response;
+  if (Array.isArray(response?.data)) return response.data;
+  if (Array.isArray(response?.data?.data)) return response.data.data;
+  if (response?.data && typeof response.data === 'object') {
+    const values = Object.values(response.data);
+    if (values.length && values.every(value => value && typeof value === 'object')) return values;
+  }
+  return [];
+}
+
+export async function getKotakQuotes(instruments, filter = 'all') {
+  const batches = chunkKotakQuoteInstruments(instruments);
   const allowedFilters = new Set(['all','52W','scrip_details','circuit_limits','ohlc','oi','depth','ltp']);
   if (!allowedFilters.has(filter)) throw new Error('Unsupported Kotak quote filter.');
-  const query = instruments.map(value => {
-    const item = String(value).trim();
-    if (!/^(nse_cm|bse_cm|nse_fo|bse_fo|cde_fo)\|[A-Za-z0-9 _.-]+$/.test(item)) throw new Error(`Invalid Kotak instrument: ${item}`);
-    return item;
-  }).join(',');
-  return marketGet(`script-details/1.0/quotes/neosymbol/${encodeURIComponent(query).replaceAll('%2C', ',')}/${encodeURIComponent(filter)}`);
+  const allRows = [];
+  let singleBatchResponse;
+  for (const batch of batches) {
+    const query = batch.map(value => {
+      const item = String(value).trim();
+      if (!/^(nse_cm|bse_cm|nse_fo|bse_fo|cde_fo)\|[A-Za-z0-9 _.-]+$/.test(item)) throw new Error(\`Invalid Kotak instrument: \${item}\`);
+      return item;
+    }).join(',');
+    const response = await marketGet(\`script-details/1.0/quotes/neosymbol/\${encodeURIComponent(query).replaceAll('%2C', ',')}/\${encodeURIComponent(filter)}\`);
+    if (batches.length === 1) singleBatchResponse = response;
+    allRows.push(...quoteRowsFromResponse(response));
+  }
+  // Keep the original Kotak envelope for existing single-batch consumers.
+  return batches.length === 1 ? singleBatchResponse : { data: allRows, batchCount: batches.length, totalInstruments: instruments.length };
 }
 export async function getKotakHistorical({ exchange = 'nse_cm', token, fromDate, toDate, interval = '5min' }) {
   if (!token || !fromDate || !toDate) throw new Error('token, fromDate and toDate are required.');
