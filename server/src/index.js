@@ -8,19 +8,32 @@ import { scoreInstrument } from './strategy.js';
 
 const app = express();
 const PORT = Number(process.env.PORT || 4000);\nconst HOST = process.env.HOST || '127.0.0.1';
+
+async function getMarketUniverse() {
+  const cached = await readJson('candles.json', null);
+  const today = new Date().toISOString().slice(0, 10);
+  if (cached?.date === today && cached.universe) return cached.universe;
+  const universe = getUniverse();
+  await writeJson('candles.json', { date: today, source: universe.source, universe });
+  return universe;
+}
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, app: 'algo-trading-workbench', mode: 'paper', liveTradingEnabled: false }));
-app.get('/api/market/universe', (_req, res) => {
-  const universe = getUniverse();
-  res.json({ source: universe.source, stocks: universe.stocks.map(({ candles, ...stock }) => ({ ...stock, candles: candles.slice(-80) })), indices: universe.indices.map(({ candles, ...index }) => ({ ...index, candles: candles.slice(-80) })) });
+app.get('/api/market/universe', async (_req, res, next) => {
+  try {
+    const universe = await getMarketUniverse();
+    res.json({ source: universe.source, stocks: universe.stocks.map(({ candles, ...stock }) => ({ ...stock, candles: candles.slice(-80) })), indices: universe.indices.map(({ candles, ...index }) => ({ ...index, candles: candles.slice(-80) })) });
+  } catch (e) { next(e); }
 });
-app.get('/api/market/:symbol', (req, res) => {
-  const universe = getUniverse();
-  const item = [...universe.stocks, ...universe.indices].find(x => x.symbol.toLowerCase() === decodeURIComponent(req.params.symbol).toLowerCase());
-  if (!item) return res.status(404).json({ error: 'Symbol not found in demo universe.' });
-  res.json({ source: universe.source, ...item, indicators: calculateIndicators(item.candles) });
+app.get('/api/market/:symbol', async (req, res, next) => {
+  try {
+    const universe = await getMarketUniverse();
+    const item = [...universe.stocks, ...universe.indices].find(x => x.symbol.toLowerCase() === req.params.symbol.toLowerCase());
+    if (!item) return res.status(404).json({ error: 'Symbol not found in demo universe.' });
+    res.json({ source: universe.source, ...item, indicators: calculateIndicators(item.candles) });
+  } catch (e) { next(e); }
 });
 app.get('/api/settings', async (_req, res, next) => { try { res.json(await readJson('settings.json', {})); } catch (e) { next(e); } });
 app.put('/api/settings', async (req, res, next) => {
