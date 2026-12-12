@@ -531,6 +531,13 @@ async function executePaperSignalCycle(session) {
 setInterval(async () => {
   try {
     const session = await readJson('trading-session.json', { running: false });
+    // Reconcile live fills every minute, independently of the five-minute signal scan cadence.
+    if (session.mode === 'LIVE' && liveTradingStatus().armed) {
+      try {
+        const reconciliation = await fetch(`http://127.0.0.1:${PORT}/api/live/reconcile`, { method: 'POST' });
+        if (!reconciliation.ok) console.error('[live-reconcile] HTTP', reconciliation.status);
+      } catch (error) { console.error('[live-reconcile]', error.message); }
+    }
     if (!session.running || Date.now() - lastAutomaticCycleAt < 5 * 60 * 1000) return;
     lastAutomaticCycleAt = Date.now();
     if (session.mode === 'PAPER') {
@@ -538,7 +545,6 @@ setInterval(async () => {
       await fetch(`http://127.0.0.1:${PORT}/api/paper/monitor`, { method: 'POST' });
       if (result.created) console.log('[paper-auto] opened', result.created.symbol, result.created.side);
     } else if (session.mode === 'LIVE' && liveTradingStatus().armed) {
-      try { await fetch(`http://127.0.0.1:${PORT}/api/live/reconcile`, { method: 'POST' }); } catch (error) { console.error('[live-reconcile]', error.message); }
       const result = await executeGeneratedLiveSignals();
       if (result.submitted?.length) console.log('[live-auto] submitted', result.submitted.map(item => item.brokerOrderId));
     }
