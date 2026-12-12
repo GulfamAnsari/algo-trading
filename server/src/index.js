@@ -276,8 +276,10 @@ app.get('/api/market/:symbol', async (req, res, next) => {
 });
 app.get('/api/signals', async (_req, res, next) => {
   try {
-    const instruments = getConfiguredInstruments();
-    if (!instruments.length) return res.status(503).json({ error: 'Configure instruments from Kotak scrip master first.', signals: [], provider: 'KOTAK_NEO' });
+    const requestedUniverse = String(_req.query.universe || 'ALL').trim().toUpperCase();
+    const allInstruments = getConfiguredInstruments();
+    const instruments = requestedUniverse === 'ALL' ? allInstruments : allInstruments.filter(item => requestedUniverse === 'CUSTOM' ? item.universe === 'CUSTOM' : item.universes.includes(requestedUniverse));
+    if (!instruments.length) return res.status(503).json({ error: requestedUniverse === 'ALL' ? 'Configure instruments from Kotak scrip master first.' : `No Kotak instruments are mapped to ${requestedUniverse}. Add universe membership to KOTAK_NEO_INSTRUMENTS.`, signals: [], provider: 'KOTAK_NEO' });
     const now = new Date();
     const toDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
     const from = new Date(now.getTime() - 8 * 86400000);
@@ -328,9 +330,54 @@ app.get('/api/signals', async (_req, res, next) => {
       const entry = quote.ltp;
       return { ...signal, side: signal.side, orderSide: direction > 0 ? 'BUY' : 'SELL', entryReference: entry, stopLossReference: Number((entry - direction * atrDistance).toFixed(2)), targetReference: Number((entry + direction * atrDistance * 1.6667).toFixed(2)), quoteTimestamp: quote.sourceTimestamp, quoteQuality: quote.dataQuality, executable: true };
     });
-    res.json({ provider: 'KOTAK_NEO', timeframe: '5min', generatedAt: new Date().toISOString(), count: signals.length, signals: signals.sort((a,b) => b.score-a.score), rejected: output.filter(item => !item.executable), failures });
+    res.json({ provider: 'KOTAK_NEO', universe: requestedUniverse, timeframe: '5min', generatedAt: new Date().toISOString(), count: signals.length, signals: signals.sort((a,b) => b.score-a.score), rejected: output.filter(item => !item.executable), failures });
   } catch (e) { next(e); }
 });
+app.get('/api/trading/config', async (_req, res, next) => {
+  try {
+    const instruments = getConfiguredInstruments();
+    const session = await readJson('trading-session.json', { running: false, mode: 'PAPER', universe: 'NIFTY50', stopLossPct: 1 });
+    const counts = {
+      NIFTY50: instruments.filter(item => item.universes.includes('NIFTY50')).length,
+      NIFTY100: instruments.filter(item => item.universes.includes('NIFTY100')).length,
+      CUSTOM: instruments.filter(item => item.universe === 'CUSTOM').length
+    };
+    res.json({ session, universes: [
+      { id: 'NIFTY50', label: 'NIFTY 50', count: counts.NIFTY50, available: counts.NIFTY50 > 0 },
+      { id: 'NIFTY100', label: 'NIFTY 100', count: counts.NIFTY100, available: counts.NIFTY100 > 0 },
+      { id: 'CUSTOM', label: 'Custom watchlist', count: counts.CUSTOM, available: counts.CUSTOM > 0 }
+    ], live: liveTradingStatus(), autoExecutionConfigured: process.env.KOTAK_NEO_AUTO_EXECUTION === 'true' });
+  } catch (e) { next(e); }
+});
+app.post('/api/trading/session/start', async (req, res, next) => {
+  try {
+    const mode = String(req.body?.mode || 'PAPER').toUpperCase();
+    const universe = String(req.body?.universe || 'NIFTY50').toUpperCase();
+    const stopLossPct = Number(req.body?.stopLossPct);
+    if (!['PAPER', 'LIVE'].includes(mode)) return res.status(400).json({ error: 'Mode must be PAPER or LIVE.' });
+    if (!['NIFTY50', 'NIFTY100', 'CUSTOM'].includes(universe)) return res.status(400).json({ error: 'Choose a supported universe.' });
+    if (!Number.isFinite(stopLossPct) || stopLossPct < 0.1 || stopLossPct > 5) return res.status(400).json({ error: 'Stop-loss percentage must be between 0.1% and 5%.' });
+    const matching = getConfiguredInstruments().filter(item => universe === 'CUSTOM' ? item.universe === 'CUSTOM' : item.universes.includes(universe));
+    if (!matching.length) return res.status(409).json({ error: `No instruments are configured for ${universe}. Refresh the Kotak scrip master and map constituents in KOTAK_NEO_INSTRUMENTS first.` });
+    if (mode === 'LIVE') {
+      if (process.env.KOTAK_NEO_AUTO_EXECUTION !== 'true') return res.status(403).json({ error: 'Live automation is disabled on the server. Set KOTAK_NEO_AUTO_EXECUTION=true only after validating paper trading.' });
+      requireLiveTradingArmed();
+    }
+    const session = { running: true, mode, universe, stopLossPct, instrumentCount: matching.length, startedAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+    await writeJson('trading-session.json', session);
+    res.status(201).json({ session, message: mode === 'PAPER' ? 'Paper strategy started. Orders are simulated; Kotak quotes are used for prices.' : 'Live strategy started. Kotak MIS orders may be submitted when qualified signals occur.' });
+  } catch (e) { next(e); }
+});
+app.post('/api/trading/session/stop', async (_req, res, next) => {
+  try {
+    const current = await readJson('trading-session.json', { running: false });
+    const session = { ...current, running: false, stoppedAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+    await writeJson('trading-session.json', session);
+    disarmLiveTrading();
+    res.json({ session, message: 'Strategy stopped. Existing live positions and protective orders are not automatically closed or cancelled.' });
+  } catch (e) { next(e); }
+});
+
 app.get('/api/settings', async (_req, res, next) => { try { res.json(await readJson('settings.json', {})); } catch (e) { next(e); } });
 app.put('/api/settings', async (req, res, next) => {
   try {
