@@ -1,73 +1,73 @@
 # Algo Trading Workbench
 
-A local-first intraday research and paper-trading application built with React, Node.js and JSON-file persistence.
+Local-first React + Node.js intraday market-data and paper-trading workbench.
 
-## Status
+## Current safety status
 
-This is the initial foundation. The application defaults to **demo market data** and **paper trading**. It does not place live broker orders.
+- **Market data source: Kotak Neo API only.** There is no generated/demo-price fallback.
+- **Trading: paper only.** Broker order placement is not implemented and live trading is disabled.
+- Quotes without a valid source timestamp, valid LTP and valid OHLC are marked ineligible for signals.
+- Signal generation returns HTTP 503 until verified timestamped data and candle/session handling are implemented.
+- JSON persistence is for local development and single-process use, not a multi-instance production database.
 
-## Requirements
+## Run
 
-- Node.js 20.19+ (or 22.12+)
-- npm 10+
-
-## Run locally
+Requires Node.js 20.19+ or 22.12+.
 
 ```bash
 npm install
+cp .env.example .env
 npm run dev
 ```
 
-Run the backend unit tests:
+Frontend: http://localhost:5173
+API: http://localhost:4000
 
-```bash
-npm test
+## Kotak Neo setup
+
+Fill `.env` locally. Do not commit API tokens, TOTP seeds, MPINs, or session tokens.
+
+`KOTAK_NEO_INSTRUMENTS` must be a JSON array. Stock `neoSymbol` values must use the exact `pSymbol` from the Kotak scrip master; index names must be exact and case-sensitive. Example:
+
+```json
+[
+  {"symbol":"NIFTY50","name":"Nifty 50","sector":"Index","neoSymbol":"nse_cm|Nifty 50"},
+  {"symbol":"RELIANCE","name":"Reliance Industries","sector":"Energy","neoSymbol":"nse_cm|<pSymbol-from-scrip-master>"}
+]
 ```
 
-The Vite frontend runs at http://localhost:5173 and the API runs at http://localhost:4000.
+The example placeholder is not a valid instrument; replace it with the real scrip-master value.
 
-## Modes
-
-- **Demo data:** deterministic sample candles for UI and indicator testing. Demo values are not live prices.
-- **Paper trading:** simulated orders and positions persisted under `server/data/`.
-- **Live trading:** intentionally not implemented/enabled in this starter. Broker integration requires an approved provider, credentials, and additional safety controls.
-
-## Initial capabilities
-
-- NIFTY and sector-index watchlist scaffolding
-- OHLCV candle model and multi-timeframe indicator calculations
-- EMA, SMA, RSI, MACD, stochastic, CCI, VWAP, OBV, MFI, CMF, ATR, Bollinger Bands, Keltner Channels, ADX, Supertrend, pivots, Donchian channels, Parabolic SAR and Ichimoku
-- Signal scoring scaffold
-- Risk checks and paper-order lifecycle
-- JSON persistence for settings, candles, signals, orders and trades
-
-## Important
-
-This is a software development and testing tool, not investment advice. Backtest and paper results are not evidence of future performance. Real execution is deliberately excluded until data quality, strategy validation, order handling, broker compliance and risk controls are reviewed.
-
-## Kotak Neo integration (market-data foundation)
-
-The first Kotak Neo adapter is scaffolded for:
-- TOTP login followed by MPIN validation (session kept in Node memory)
-- Instrument-master file-path lookup
-- Multi-instrument quote requests
-- Historical OHLCV candles
-
-Configure credentials locally:
+Authenticate locally:
 
 ```bash
-cp .env.example .env
+curl -X POST http://localhost:4000/api/kotak/login \
+  -H "Content-Type: application/json" \
+  -d '{"totp":"CURRENT_6_DIGIT_TOTP","mpin":"YOUR_6_DIGIT_MPIN"}'
 ```
 
-Fill `KOTAK_NEO_API_TOKEN`, `KOTAK_NEO_MOBILE` and `KOTAK_NEO_UCC` in `.env`. Never commit this file or share API tokens, TOTP seeds, MPINs or session tokens. The login endpoint accepts the current six-digit TOTP and MPIN in the request body; they are not persisted.
+Never send TOTP/MPIN to ChatGPT or store them in source control.
 
-API routes:
+## API
+
+- `GET /api/health`
 - `GET /api/kotak/status`
-- `POST /api/kotak/login` with `{ "totp": "123456", "mpin": "123456" }`
+- `POST /api/kotak/login`
 - `GET /api/kotak/instruments`
-- `POST /api/kotak/quotes` with `{ "instruments": ["nse_cm|Nifty 50", "nse_cm|<pSymbol>"] }`
-- `POST /api/kotak/historical` with `{ "exchange": "nse_cm", "token": "<instrument token>", "fromDate": "YYYY-MM-DD", "toDate": "YYYY-MM-DD", "interval": "5min" }`
+- `POST /api/kotak/quotes` — returns normalized Kotak quotes with source-time/freshness validation
+- `POST /api/kotak/historical` — normalizes Kotak's positional OHLCV candle rows
+- `GET /api/market/universe` — only instruments explicitly configured from the scrip master
+- `GET /api/market/:symbol`
+- `GET /api/signals` — deliberately disabled until timestamped live/historical data is validated
+- Paper order and trade endpoints remain paper-only
 
-Historical intervals and maximum date ranges follow Kotak Neo's published API reference. Quote, historical and instrument-master calls use the API access token. A completed login session is currently used to obtain the account's post-login base URL.
+## Production blockers before real-money use
 
-**Not yet included:** binary market-data WebSocket decoding, streaming order/position updates, broker order placement, modifications or cancellations. Live orders remain disabled by design. Kotak Neo's current retail algo guidance states that order execution requires a whitelisted static IP and a session created from that same IP; verify your account's current requirements before any live execution.
+This repository is not certified production-ready. It still needs a new-feed WebSocket client and binary decoder, reconnect/heartbeat/subscription tests, instrument-master downloader/parser with versioning, market calendar and candle aggregation, multi-timeframe data validation, persistent database and migrations, authentication/authorization, CSRF/rate limiting, audit logging, backups, observability, load/failure testing, strategy backtests with realistic costs/slippage, broker order lifecycle reconciliation, idempotency, kill switch, static-IP setup, and regulatory/broker review. Live order placement must not be enabled until those are completed and independently tested.
+
+## Official references
+
+- Kotak Neo REST API: https://github.com/Kotak-Neo/Kotak-Neo
+- Quotes: https://github.com/Kotak-Neo/Kotak-Neo/blob/main/docs/market-data-apis/quotes.md
+- Historical data: https://github.com/Kotak-Neo/Kotak-Neo/blob/main/docs/market-data-apis/historical-data.md
+- New market feed: https://github.com/Kotak-Neo/Kotak-Neo/blob/main/docs/market-data-apis/websocket.md
