@@ -19,6 +19,12 @@ export default function App() {
   const [instrumentResults, setInstrumentResults] = useState([]);
   const [masterBusy, setMasterBusy] = useState(false);
   const [masterMessage, setMasterMessage] = useState('');
+  const [paperSymbol, setPaperSymbol] = useState('');
+  const [paperSide, setPaperSide] = useState('BUY');
+  const [paperStopLoss, setPaperStopLoss] = useState('');
+  const [paperTarget, setPaperTarget] = useState('');
+  const [paperBusy, setPaperBusy] = useState(false);
+  const [paperMessage, setPaperMessage] = useState('');
 
   const refresh = useCallback(async () => {
     setLoading(true); setError('');
@@ -47,6 +53,16 @@ export default function App() {
     const timer = window.setInterval(refresh, 15000);
     return () => window.clearInterval(timer);
   }, [refresh]);
+
+  const createPaperTrade = async event => {
+    event.preventDefault(); setPaperBusy(true); setPaperMessage('');
+    try {
+      const result = await api.createOrder({ symbol: paperSymbol, side: paperSide, stopLoss: Number(paperStopLoss), target: Number(paperTarget) });
+      setPaperMessage('Paper trade opened at verified Kotak LTP ' + money(result.trade.entry) + ' for ' + result.trade.quantity + ' shares.');
+      setPaperStopLoss(''); setPaperTarget(''); await refresh();
+    } catch (e) { setPaperMessage(e.message); }
+    finally { setPaperBusy(false); }
+  };
 
   const refreshMaster = async () => {
     setMasterBusy(true); setMasterMessage('Downloading latest Kotak NSE cash scrip master...');
@@ -118,6 +134,20 @@ export default function App() {
         {!market && <div className="empty-state"><b>No market snapshot loaded</b><span>Authenticate and configure KOTAK_NEO_INSTRUMENTS in the server .env file.</span></div>}
         {market && <><div className="meta-line">Last API response: {dateTime(market.receivedAt)} · Source: {market.source}</div><div className="table-wrap"><table><thead><tr><th>INSTRUMENT</th><th>LTP</th><th>CHANGE</th><th>OPEN</th><th>HIGH</th><th>LOW</th><th>SOURCE TIME</th><th>QUALITY</th></tr></thead><tbody>{market.instruments.map(item => { const q=item.quote; return <tr key={item.symbol}><td><b>{item.name}</b><small className="subcell">{item.symbol} · {item.neoSymbol}</small></td><td>{money(q?.ltp)}</td><td className={Number(q?.change)>=0?'positive':'negative'}>{money(q?.change)}</td><td>{money(q?.ohlc?.open)}</td><td>{money(q?.ohlc?.high)}</td><td>{money(q?.ohlc?.low)}</td><td>{dateTime(q?.sourceTimestamp)}</td><td><span className={q?.tradableForSignals?'status-open':'status-closed'}>{q?.dataQuality || 'NO QUOTE'}</span></td></tr>; })}</tbody></table></div></>}
       </section>
+      <section className="panel">
+        <div className="panel-heading"><div><h2>Start paper trade</h2><p>Entry price is fetched from Kotak Neo and must pass source-timestamp validation. No broker order is sent.</p></div><span className="tag green">SIMULATED ONLY</span></div>
+        <form onSubmit={createPaperTrade}>
+          <div className="form-row">
+            <label>Instrument<select value={paperSymbol} onChange={e => setPaperSymbol(e.target.value)} required><option value="">Select configured instrument</option>{(market?.instruments || []).map(item => <option key={item.symbol} value={item.symbol}>{item.symbol}</option>)}</select></label>
+            <label>Side<select value={paperSide} onChange={e => setPaperSide(e.target.value)}><option value="BUY">BUY / LONG</option><option value="SELL">SELL / SHORT</option></select></label>
+            <label>Stop-loss<input type="number" step="0.05" min="0.01" value={paperStopLoss} onChange={e => setPaperStopLoss(e.target.value)} required /></label>
+            <label>Target<input type="number" step="0.05" min="0.01" value={paperTarget} onChange={e => setPaperTarget(e.target.value)} required /></label>
+          </div>
+          <button className="primary-button" disabled={paperBusy || !status?.authenticated || !market?.signalEligible}>{paperBusy ? "Creating paper trade..." : "Open paper trade at verified LTP"}</button>
+        </form>
+        {paperMessage && <div className="meta-line">{paperMessage}</div>}
+      </section>
+
       <section className="panel">
         <div className="panel-heading"><div><h2>Signal engine</h2><p>Signal entries remain blocked until historical candle ingestion, live-feed validation and backtested strategy checks are complete.</p></div><span className="tag">BLOCKED BY DESIGN</span></div>
         <div className="empty-state"><b>No generated signals</b><span>Paper exits are monitored every 15 seconds while this dashboard is open, but only against fresh, timestamp-validated Kotak quotes. No automatic entries or broker orders are sent.</span></div>
