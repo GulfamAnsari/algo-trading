@@ -10,6 +10,16 @@ import { getConfiguredInstruments, normalizeKotakQuote, extractKotakQuoteRows } 
 import { refreshKotakNseMaster, searchKotakNseMaster } from './instrumentMaster.js';
 import { armLiveTrading, disarmLiveTrading, liveTradingStatus, requireLiveTradingArmed } from './liveGate.js';
 
+const parseCandleEpoch = value => {
+  if (typeof value === 'number' || /^\\d+(\\.\\d+)?$/.test(String(value ?? '').trim())) {
+    const numeric = Number(value);
+    const date = new Date(numeric < 1e11 ? numeric * 1000 : numeric);
+    return Number.isFinite(date.getTime()) ? date.getTime() : null;
+  }
+  const epoch = Date.parse(String(value ?? ''));
+  return Number.isFinite(epoch) ? epoch : null;
+};
+
 const app = express();
 const PORT = Number(process.env.PORT || 4000);
 const HOST = process.env.HOST || '127.0.0.1';
@@ -149,13 +159,15 @@ app.get('/api/signals', async (_req, res, next) => {
           const candles = rows.map(row => {
             if (!Array.isArray(row) || row.length < 6) return null;
             const [time, open, high, low, close, volume] = row;
+            const epoch = parseCandleEpoch(time);
             const values = [open, high, low, close, volume].map(Number);
-            if (!time || !values.every(Number.isFinite) || values[0] <= 0 || values[1] < Math.max(values[0], values[2], values[3]) || values[2] > Math.min(values[0], values[3]) || values[4] < 0) return null;
-            return { time, open: values[0], high: values[1], low: values[2], close: values[3], volume: values[4] };
-          }).filter(Boolean);
-          if (candles.length < 50) return { symbol: instrument.symbol, side: 'NEUTRAL', score: 0, executable: false, label: 'INSUFFICIENT VALIDATED CANDLES', candleCount: candles.length, reasons: [] };
-          const scored = scoreInstrument({ ...instrument, candles });
-          return { ...scored, candleCount: candles.length, timeframe: '5min', dataSource: 'KOTAK_NEO_HISTORICAL' };
+            if (epoch === null || epoch > Date.now() + 60000 || !values.every(Number.isFinite) || values[0] <= 0 || values[1] < Math.max(values[0], values[2], values[3]) || values[2] > Math.min(values[0], values[3]) || values[4] < 0) return null;
+            return { time, epoch, open: values[0], high: values[1], low: values[2], close: values[3], volume: values[4] };
+          }).filter(Boolean).sort((a, b) => a.epoch - b.epoch);
+          const uniqueCandles = candles.filter((candle, index) => index === 0 || candle.epoch !== candles[index - 1].epoch).map(({ epoch, ...candle }) => candle);
+          if (uniqueCandles.length < 50) return { symbol: instrument.symbol, side: 'NEUTRAL', score: 0, executable: false, label: 'INSUFFICIENT VALIDATED CANDLES', candleCount: uniqueCandles.length, reasons: [] };
+          const scored = scoreInstrument({ ...instrument, candles: uniqueCandles });
+          return { ...scored, candleCount: uniqueCandles.length, timeframe: '5min', dataSource: 'KOTAK_NEO_HISTORICAL' };
         } catch (error) {
           failures.push({ symbol: instrument.symbol, error: error.message });
           return { symbol: instrument.symbol, side: 'NEUTRAL', score: 0, executable: false, label: 'DATA UNAVAILABLE', reasons: [] };
