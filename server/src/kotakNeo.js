@@ -58,21 +58,25 @@ async function neoGet(path) {
   const s = getSession();
   return apiRequest(`${s.baseUrl.replace(/\/$/, '')}/${path}`, {
     method: 'GET',
-    headers: { Authorization: s.tradeToken, 'Content-Type': 'application/json' }
+    headers: { Authorization: requiredEnv('KOTAK_NEO_API_TOKEN'), 'Content-Type': 'application/json' }
   });
 }
 export async function getKotakQuotes(instruments, filter = 'all') {
   if (!Array.isArray(instruments) || !instruments.length) throw new Error('Provide at least one instrument as exchange|token or exchange|index name.');
   const query = instruments.map(x => String(x).trim()).join(',');
   if (query.length > 1800) throw new Error('Quote request is too large; split it into smaller batches.');
-  const path = `script-details/1.0/quotes/neosymbol/${encodeURIComponent(query)}/${encodeURIComponent(filter)}`;
+  const safeQuery = query.replaceAll(' ', '%20');\n  const path = `script-details/1.0/quotes/neosymbol/${safeQuery}/${encodeURIComponent(filter)}`;
   return neoGet(path);
 }
 export async function getKotakHistorical({ exchange = 'nse_cm', token, fromDate, toDate, interval = '5minute' }) {
   if (!token || !fromDate || !toDate) throw new Error('token, fromDate and toDate are required.');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fromDate) || !/^\d{4}-\d{2}-\d{2}$/.test(toDate)) throw new Error('Dates must use YYYY-MM-DD.');
-  const allowed = new Set(['1minute','3minute','5minute','10minute','15minute','30minute','60minute','day','week']);
-  if (!allowed.has(interval)) throw new Error('Unsupported interval. Check Kotak Neo historical API interval support.');
+  const allowed = new Set(['1min','3min','5min','10min','15min','30min','60min','D','W']);
+  if (!allowed.has(interval)) throw new Error('Unsupported interval. Use 1min, 3min, 5min, 10min, 15min, 30min, 60min, D or W.');
+  const days = Math.ceil((Date.parse(toDate) - Date.parse(fromDate)) / 86400000);
+  if (days < 0) throw new Error('toDate must be on or after fromDate.');
+  const maxDays = ['1min','3min','5min'].includes(interval) ? 30 : ['10min','15min'].includes(interval) ? 60 : 180;
+  if (days > maxDays) throw new Error(`Date range exceeds Kotak Neo's ${maxDays}-day limit for ${interval} candles.`);
   const query = new URLSearchParams({ neosymbol: `${exchange}|${token}`, fromdate: fromDate, todate: toDate, interval });
   return neoGet(`market-data/1.0/historical/details?${query.toString()}`);
 }
