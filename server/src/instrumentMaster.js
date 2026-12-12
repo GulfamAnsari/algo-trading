@@ -67,3 +67,62 @@ export async function searchKotakNseMaster(query = '') {
     .map(item => ({ symbol: item.pTrdSymbol.replace(/-EQ$/i, ''), tradingSymbol: item.pTrdSymbol, pSymbol: item.pSymbol, neoSymbol: `nse_cm|${item.pSymbol}` }));
   return { ready: true, fetchedAt: master.fetchedAt, count: master.count, results };
 }
+
+
+const INDEX_CONSTITUENT_URLS = {
+  NIFTY50: 'https://www.niftyindices.com/IndexConstituent/ind_nifty50list.csv',
+  NIFTY100: 'https://www.niftyindices.com/IndexConstituent/ind_nifty100list.csv'
+};
+
+export async function refreshNiftyUniverses() {
+  const master = await readJson('instrument-master.json', null);
+  if (!master?.instruments?.length) throw new Error('Refresh the Kotak NSE cash scrip master before importing index constituents.');
+  const byTradingSymbol = new Map(master.instruments.map(item => [item.pTrdSymbol.toUpperCase(), item]));
+  const memberships = new Map();
+  const reports = [];
+  for (const [universe, url] of Object.entries(INDEX_CONSTITUENT_URLS)) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20000);
+    let body;
+    try {
+      const response = await fetch(url, {
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; AlgoTradingWorkbench/1.0)',
+          'Referer': 'https://www.niftyindices.com/indices/equity/broad-based-indices',
+          'Accept': 'text/csv,*/*'
+        }
+      });
+      if (!response.ok) throw new Error(`${universe} constituent download failed with HTTP ${response.status}.`);
+      body = await response.text();
+    } finally { clearTimeout(timeout); }
+    const rows = csvRows(body);
+    const headers = (rows[0] || []).map(value => value.replace(/^\\uFEFF/, '').trim());
+    const column = name => headers.findIndex(value => value.toLowerCase() === name.toLowerCase());
+    const symbolCol = column('Symbol'), nameCol = column('Company Name'), sectorCol = column('Industry');
+    if (symbolCol < 0) throw new Error(`${universe} CSV is missing its Symbol column.`);
+    let mapped = 0, missing = 0;
+    for (const row of rows.slice(1)) {
+      const symbol = String(row[symbolCol] || '').trim().toUpperCase();
+      if (!symbol || symbol === 'SYMBOL') continue;
+      const masterItem = byTradingSymbol.get(`${symbol}-EQ`) || byTradingSymbol.get(symbol);
+      if (!masterItem) { missing++; continue; }
+      const current = memberships.get(symbol) || {
+        symbol,
+        name: String(row[nameCol] || symbol).trim(),
+        sector: String(row[sectorCol] || 'Unclassified').trim(),
+        neoSymbol: `nse_cm|${masterItem.pSymbol}`,
+        universes: []
+      };
+      if (!current.universes.includes(universe)) current.universes.push(universe);
+      memberships.set(symbol, current);
+      mapped++;
+    }
+    reports.push({ universe, source: url, constituentRows: rows.length - 1, mapped, missing });
+  }
+  const instruments = [...memberships.values()].sort((a, b) => a.symbol.localeCompare(b.symbol));
+  if (!instruments.length) throw new Error('No index constituents could be mapped to the downloaded Kotak scrip master.');
+  const result = { provider: 'NIFTY_INDICES + KOTAK_NEO', fetchedAt: new Date().toISOString(), reports, instruments };
+  await writeJson('universe-map.json', result);
+  return { provider: result.provider, fetchedAt: result.fetchedAt, reports, mappedInstruments: instruments.length };
+}
