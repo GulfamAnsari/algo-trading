@@ -24,8 +24,9 @@ test('extracts quote rows from supported Kotak response envelopes', () => {
 
 test('validates configured Neo symbols and rejects duplicates', () => {
   const previous = process.env.KOTAK_NEO_INSTRUMENTS;
-  process.env.KOTAK_NEO_INSTRUMENTS = JSON.stringify([{ symbol: 'NIFTY50', neoSymbol: 'nse_cm|Nifty 50' }]);
-  assert.equal(getConfiguredInstruments()[0].symbol, 'NIFTY50');
+  process.env.KOTAK_NEO_INSTRUMENTS = JSON.stringify([{ symbol: 'RELIANCE', neoSymbol: 'nse_cm|12345', universes: ['NIFTY50', 'NIFTY100'] }]);
+  assert.equal(getConfiguredInstruments()[0].symbol, 'RELIANCE');
+  assert.deepEqual(getConfiguredInstruments()[0].universes, ['NIFTY50', 'NIFTY100']);
   process.env.KOTAK_NEO_INSTRUMENTS = JSON.stringify([{ symbol: 'A', neoSymbol: 'nse_cm|ABC' }, { symbol: 'A', neoSymbol: 'nse_cm|XYZ' }]);
   assert.throws(() => getConfiguredInstruments(), /Duplicate/);
   if (previous === undefined) delete process.env.KOTAK_NEO_INSTRUMENTS; else process.env.KOTAK_NEO_INSTRUMENTS = previous;
