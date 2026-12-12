@@ -8,7 +8,8 @@ Local-first React + Node.js intraday market-data and paper-trading workbench.
 - **Trading: paper by default.** Live MIS limit entries, a gated automatic signal runner, broker order reconciliation and broker-side SL-M protective-order submission are implemented as guarded capabilities. All live execution remains disabled by default and requires server opt-in plus a 15-minute arm.
 - Quotes without a valid source timestamp, valid LTP and valid OHLC are marked ineligible for signals.
 - `/api/signals` now fetches Kotak 5-minute historical candles for configured instruments, validates/sorts/deduplicates candles, calculates technical scores and requires a fresh Kotak quote before returning an executable candidate. This is a deterministic technical filter, not a validated predictive strategy.
-- Paper entries require a fresh, timestamp-validated Kotak Neo quote and use the broker LTP as the simulated fill. Paper exits are monitored while the dashboard is open; they trigger only on validated quotes crossing stop-loss or target.
+- The dashboard includes a strategy control center: choose Paper or Live, NIFTY 50 / NIFTY 100 / Custom, and a 0.1%–5% stop-loss. The target is derived at 1.5R. Paper mode automatically simulates eligible signal entries and monitors exits on the server while the session is running. Entries are restricted to weekdays 09:20–15:00 IST.
+- NIFTY 50 and NIFTY 100 constituent CSVs are imported from the official NSE Indices download endpoints and mapped against the Kotak NSE cash scrip master. The dashboard's **Sync NIFTY lists** action refreshes both sources. Unmapped symbols are excluded; the displayed count is the number successfully mapped to Kotak instruments.
 - The NSE cash scrip master can be refreshed from Kotak Neo and searched in the dashboard. Search results expose the exact `pSymbol` / `neoSymbol` needed in the local watchlist configuration.
 - JSON persistence is for local development and single-process use, not a multi-instance production database.
 
@@ -33,12 +34,11 @@ Fill `.env` locally. Do not commit API tokens, TOTP seeds, MPINs, or session tok
 
 ```json
 [
-  {"symbol":"NIFTY50","name":"Nifty 50","sector":"Index","neoSymbol":"nse_cm|Nifty 50"},
-  {"symbol":"RELIANCE","name":"Reliance Industries","sector":"Energy","neoSymbol":"nse_cm|<pSymbol-from-scrip-master>"}
+  {"symbol":"RELIANCE","name":"Reliance Industries","sector":"Energy","neoSymbol":"nse_cm|<pSymbol-from-scrip-master>","universes":["NIFTY50","NIFTY100"]}
 ]
 ```
 
-The example placeholder is not a valid instrument; replace it with the real scrip-master value.
+The example placeholder is not a valid instrument; replace it with the real scrip-master value. For a custom watchlist, omit `universes` or use an empty array. Normally, use **Sync NIFTY lists** in the dashboard to maintain index memberships automatically; those imported constituents are merged with the instruments in `.env`.
 
 Authenticate locally:
 
@@ -63,14 +63,18 @@ Never send TOTP/MPIN to ChatGPT or store them in source control.
 - `POST /api/kotak/historical` — normalizes Kotak's positional OHLCV candle rows
 - `GET /api/market/universe` — only instruments explicitly configured from the scrip master
 - `GET /api/market/:symbol`
-- `GET /api/signals` — generates 5-minute technical candidates from Kotak historical candles and fresh live quotes; candidates are not automatically traded
+- `GET /api/signals?universe=NIFTY50|NIFTY100|CUSTOM` — generates 5-minute technical candidates for the selected mapped universe.
+- `POST /api/trading/universes/refresh` — refreshes Kotak scrip master and imports official NIFTY 50 / NIFTY 100 constituents.
+- `GET /api/trading/config` — returns available universes, mapped instrument counts and current session.
+- `POST /api/trading/session/start` — starts `{ "mode":"PAPER|LIVE", "universe":"NIFTY50|NIFTY100|CUSTOM", "stopLossPct":1 }`.
+- `POST /api/trading/session/stop` — stops the strategy runner. It does not close existing live positions.
 - `POST /api/paper/orders` creates a simulated entry at the verified Kotak LTP; `POST /api/paper/trades/:id/close` closes a paper trade.
 - `GET /api/live/status`, `POST /api/live/arm`, `POST /api/live/disarm` — explicit short-lived live execution gate.
 - `POST /api/live/auto/run` — runs one gated signal scan and submits at most one qualifying MIS entry; the server scheduler repeats at five-minute intervals only when both live arming and `KOTAK_NEO_AUTO_EXECUTION=true` are active.
 - `POST /api/live/reconcile` — reconciles broker order-book fills and submits an SL-M order for newly recognized filled quantity; `GET /api/live/positions` shows persisted live position/protection state.
 - `POST /api/live/orders` — manually submits a Kotak Neo MIS LIMIT order after fresh-quote and risk validation; `GET /api/live/orders` and `GET /api/live/trades` read broker books; `POST /api/live/orders/:id/cancel` requests cancellation.
 
-### Live execution gate (not automated strategy trading)
+### Trading modes and live execution gate
 
 Live orders are **off by default**. To expose the guarded endpoints, set `KOTAK_NEO_LIVE_ORDERS=true`, `KOTAK_NEO_AUTO_EXECUTION=true` (only if automatic entries are intended), and `KOTAK_NEO_MAX_ORDER_VALUE=25000` in the private server `.env`, restart the server, authenticate, then arm with the exact phrase:
 
@@ -82,7 +86,7 @@ curl -X POST http://localhost:4000/api/live/arm \\
 
 The arm expires after 15 minutes and resets on restart. Disarm immediately with `POST /api/live/disarm`. `POST /api/live/orders` expects `{ "symbol":"RELIANCE", "side":"BUY", "stopLoss": 1400, "target": 1450 }`; entry is fetched from Kotak, position size is risk-calculated, and a limit order is submitted. The API response is only an order-submission acknowledgement, **not a fill confirmation**. Check the Kotak order book. After broker order-book reconciliation recognizes a positive filled quantity, the service submits a separate MIS SL-M order at the stored stop-loss trigger and persists the protective order ID in `live-positions.json`. It does not submit a broker-side target/OCO leg. The order-book filled-quantity mapping must be verified against the exact live Kotak account response before enabling this workflow.
 
-**Do not enable unattended real-money trading.** Automatic live entries remain disabled by default and require `KOTAK_NEO_AUTO_EXECUTION=true` in addition to the short-lived live arm. The NIFTY 50 constituent universe is not automatically populated, no continuous WebSocket feed exists, target exits/OCO cancellation are not automated, and positions are not automatically squared off. The scheduler runs in-process and stops when the Node process stops. The live endpoint is a guarded manual order-submission integration, not an end-to-end autonomous trading bot.
+**Do not enable unattended real-money trading.** Live mode requires both `KOTAK_NEO_LIVE_ORDERS=true` and `KOTAK_NEO_AUTO_EXECUTION=true`, plus the explicit 15-minute arm confirmation in the UI. Paper mode is the default and does not send broker orders. The scheduler runs in-process and stops when Node stops. Target exits/OCO cancellation and end-of-day square-off are not automated. Broker-side SL-M protection is attempted only after reconciliation recognizes a filled quantity; verify every stop order in Kotak. Live mode is not production-ready.
 
 ## Production blockers before real-money use
 
