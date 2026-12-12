@@ -40,7 +40,7 @@ export default function App() {
     try {
       const s = await api.kotakStatus();
       setStatus(s);
-      try { const config = await api.tradingConfig(); setTradingConfig(config); setSelectedUniverse(current => current || config.session?.universe || config.universes?.find(item => item.available)?.id || 'CUSTOM'); if (config.session?.running) { setTradingMode(config.session.mode); setStopLossPct(String(config.session.stopLossPct)); } } catch (configError) { console.warn('Trading configuration unavailable:', configError.message); }
+      try { const config = await api.tradingConfig(); setTradingConfig(config); setSelectedUniverse(current => current || (config.session?.running ? config.session.universe : config.universes?.find(item => item.available)?.id) || 'CUSTOM'); if (config.session?.running) { setTradingMode(config.session.mode); setStopLossPct(String(config.session.stopLossPct)); } } catch (configError) { console.warn('Trading configuration unavailable:', configError.message); }
       const t = await api.trades();
       setTrades(t);
       if (s.authenticated) {
