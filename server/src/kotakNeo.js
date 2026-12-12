@@ -56,7 +56,7 @@ export async function loginKotakNeo({ totp, mpin }) {
   return { authenticated: true, authenticatedAt: session.authenticatedAt, marketFeedAvailable: Boolean(session.feedUrl), liveOrdersEnabled: false };
 }
 function apiBase() {
-  if (session?.baseUrl) return session.baseUrl.replace(/\\/$/, '');
+  if (session?.baseUrl) return session.baseUrl.replace(/\/$/, '');
   throw new Error('Kotak Neo login is required to discover the account-specific API base URL.');
 }
 async function marketGet(path) {
