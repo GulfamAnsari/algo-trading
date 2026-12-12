@@ -15,8 +15,11 @@ export function getConfiguredInstruments() {
     imported = Array.isArray(stored.instruments) ? stored.instruments : [];
   } catch (error) { if (error.code !== 'ENOENT') throw error; }
   const merged = new Map(imported.map(item => [String(item.symbol).trim().toUpperCase(), item]));
+  const envSeen = new Set();
   for (const item of parsed) {
     const symbol = String(item?.symbol || '').trim().toUpperCase();
+    if (envSeen.has(symbol)) throw new Error(`Duplicate configured instrument: ${symbol}.`);
+    envSeen.add(symbol);
     const previous = merged.get(symbol);
     merged.set(symbol, { ...previous, ...item, universes: [...new Set([...(previous?.universes || []), ...(item?.universes || [])])] });
   }
