@@ -43,7 +43,7 @@ export function normalizeKotakQuote(raw, receivedAt = new Date().toISOString()) 
   const ageMs = Number.isFinite(sourceMs) && Number.isFinite(receivedMs) ? receivedMs - sourceMs : null;
   const validPrice = Number.isFinite(ltp) && ltp > 0;
   const validOhlc = [open, high, low, previousClose].every(v => Number.isFinite(v) && v > 0)
-    && high >= Math.max(open, low) && low <= Math.min(open, high);
+    && high >= Math.max(open, low, ltp) && low <= Math.min(open, high, ltp);
   const fresh = ageMs !== null && ageMs >= 0 && ageMs <= 120000;
   const valid = validPrice && validOhlc;
   const dataQuality = !validPrice ? 'INVALID_LTP'
