@@ -64,7 +64,7 @@ export default function App() {
       setMarket(null);
       setError(e.message || 'Unable to load Kotak Neo market data.');
     } finally { setLoading(false); }
-  }, []);
+  }, [selectedUniverse]);
 
   useEffect(() => {
     refresh();
