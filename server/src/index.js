@@ -7,7 +7,8 @@ import { validatePaperOrder } from './risk.js';
 import { scoreInstrument } from './strategy.js';
 
 const app = express();
-const PORT = Number(process.env.PORT || 4000);\nconst HOST = process.env.HOST || '127.0.0.1';
+const PORT = Number(process.env.PORT || 4000);
+const HOST = process.env.HOST || '127.0.0.1';
 
 async function getMarketUniverse() {
   const cached = await readJson('candles.json', null);
@@ -44,7 +45,13 @@ app.put('/api/settings', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 app.get('/api/trades', async (_req, res, next) => { try { res.json(await readJson('trades.json', [])); } catch (e) { next(e); } });
-app.get('/api/signals', (_req, res) => {\n  const universe = getUniverse();\n  const signals = universe.stocks.map(scoreInstrument).sort((a, b) => b.score - a.score);\n  res.json({ source: universe.source, scoring: 'rule-based; not probability', signals });\n});
+app.get('/api/signals', async (_req, res, next) => {
+  try {
+    const universe = await getMarketUniverse();
+    const signals = universe.stocks.map(scoreInstrument).sort((a, b) => b.score - a.score);
+    res.json({ source: universe.source, scoring: 'rule-based; not probability', signals });
+  } catch (e) { next(e); }
+});
 
 app.post('/api/paper/orders', async (req, res, next) => {
   try {
