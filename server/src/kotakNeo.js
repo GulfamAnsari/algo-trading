@@ -33,8 +33,8 @@ export function kotakStatus() {
   };
 }
 export async function loginKotakNeo({ totp, mpin }) {
-  if (!/^\\d{6}$/.test(String(totp || ''))) throw new Error('Enter the current 6-digit TOTP.');
-  if (!/^\\d{6}$/.test(String(mpin || ''))) throw new Error('Enter your 6-digit MPIN.');
+  if (!/^\d{6}$/.test(String(totp || '').trim())) throw new Error('Enter the current 6-digit TOTP.');
+  if (!/^\d{6}$/.test(String(mpin || '').trim())) throw new Error('Enter your 6-digit MPIN.');
   const apiToken = requiredEnv('KOTAK_NEO_API_TOKEN');
   const mobileNumber = requiredEnv('KOTAK_NEO_MOBILE');
   const ucc = requiredEnv('KOTAK_NEO_UCC');
