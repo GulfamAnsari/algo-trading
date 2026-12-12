@@ -67,6 +67,7 @@ export default function App() {
   }, [selectedUniverse]);
 
   useEffect(() => {
+    lastSignalFetchRef.current = 0;
     refresh();
     const timer = window.setInterval(refresh, 15000);
     return () => window.clearInterval(timer);
