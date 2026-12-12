@@ -96,13 +96,17 @@ export default function App() {
 
   const startStrategy = async () => {
     setStrategyBusy(true); setStrategyMessage('');
+    let armedHere = false;
     try {
-      if (tradingMode === 'LIVE') await api.armLive(liveConfirmation);
+      if (tradingMode === 'LIVE') { await api.armLive(liveConfirmation); armedHere = true; }
       const result = await api.startTrading({ mode: tradingMode, universe: selectedUniverse, stopLossPct: Number(stopLossPct) });
       setTradingConfig(current => ({ ...current, session: result.session }));
       setStrategyMessage(result.message);
       setLiveConfirmation('');
-    } catch (e) { setStrategyMessage(e.message); }
+    } catch (e) {
+      if (armedHere) { try { await api.disarmLive(); } catch {} }
+      setStrategyMessage(e.message);
+    }
     finally { setStrategyBusy(false); }
   };
   const rearmLive = async () => {
@@ -209,12 +213,12 @@ export default function App() {
           <div className="strategy-field"><label htmlFor="stop-pct">Stop-loss (%)</label><div className="percent-input"><input id="stop-pct" type="number" min="0.1" max="5" step="0.1" value={stopLossPct} onChange={e => setStopLossPct(e.target.value)} disabled={!!tradingConfig?.session?.running}/><span>%</span></div><small>Target is set at 1.5× stop distance.</small></div>
         </div>
         {tradingMode === 'LIVE' && !tradingConfig?.session?.running && <div className="live-confirm-panel"><b>Live execution confirmation</b><p>Requires KOTAK_NEO_LIVE_ORDERS=true and KOTAK_NEO_AUTO_EXECUTION=true on the server. Live arming expires after 15 minutes.</p><label>Type exactly: I UNDERSTAND LIVE ORDERS<input value={liveConfirmation} onChange={e => setLiveConfirmation(e.target.value)} placeholder="I UNDERSTAND LIVE ORDERS" autoComplete="off"/></label></div>}
-        {tradingMode === 'LIVE' && tradingConfig?.session?.running && !tradingConfig?.live?.armed && <div className="live-confirm-panel"><b>Live gate expired or disarmed</b><p>Re-arm the 15-minute live execution window to allow new signal entries and broker reconciliation.</p><label>Type exactly: I UNDERSTAND LIVE ORDERS<input value={liveConfirmation} onChange={e => setLiveConfirmation(e.target.value)} placeholder="I UNDERSTAND LIVE ORDERS" autoComplete="off"/></label><button type="button" className="live-start-button" onClick={rearmLive} disabled={strategyBusy || liveConfirmation !== 'I UNDERSTAND LIVE ORDERS'}>{strategyBusy ? 'Re-arming…' : 'Re-arm live execution'}</button></div>}
+        {tradingMode === 'LIVE' && tradingConfig?.session?.running && !tradingConfig?.live?.armed && <div className="live-confirm-panel"><b>Live gate expired or disarmed</b><p>Re-arm the 15-minute live execution window to allow new signal entries and broker reconciliation.</p><label>Type exactly: I UNDERSTAND LIVE ORDERS<input value={liveConfirmation} onChange={e => setLiveConfirmation(e.target.value)} placeholder="I UNDERSTAND LIVE ORDERS" autoComplete="off"/></label><button type="button" className="live-start-button" onClick={rearmLive} disabled={strategyBusy || liveConfirmation !== 'I UNDERSTAND LIVE ORDERS' || !tradingConfig?.live?.configured || !tradingConfig?.autoExecutionConfigured}>{strategyBusy ? 'Re-arming…' : 'Re-arm live execution'}</button></div>}
         {tradingConfig?.session?.running && <div className="running-session"><span className="pulse-dot"/><div><b>{tradingConfig.session.mode === 'LIVE' ? 'Live strategy active' : 'Paper strategy active'}</b><small>{tradingConfig.session.universe} · {tradingConfig.session.instrumentCount} instruments · {tradingConfig.session.stopLossPct}% stop-loss · Started {dateTime(tradingConfig.session.startedAt)}</small></div></div>}
         <div className="strategy-actions">{tradingConfig?.session?.running
           ? <button type="button" className="stop-button" onClick={stopStrategy} disabled={strategyBusy}>{strategyBusy ? 'Stopping…' : 'Stop strategy'}</button>
-          : <button type="button" className={tradingMode === 'LIVE' ? 'live-start-button' : 'primary-button'} onClick={startStrategy} disabled={strategyBusy || !status?.authenticated || !selectedUniverse || !Number.isFinite(Number(stopLossPct)) || Number(stopLossPct) < 0.1 || Number(stopLossPct) > 5 || (tradingMode === 'LIVE' && liveConfirmation !== 'I UNDERSTAND LIVE ORDERS')}>{strategyBusy ? 'Starting…' : tradingMode === 'LIVE' ? 'Start actual trading' : 'Start paper trading'}</button>}
-          <span className="strategy-footnote">{tradingMode === 'LIVE' ? 'Real orders can result in financial loss.' : 'No broker orders are placed in paper mode.'}</span>
+          : <button type="button" className={tradingMode === 'LIVE' ? 'live-start-button' : 'primary-button'} onClick={startStrategy} disabled={strategyBusy || !status?.authenticated || !selectedUniverse || !Number.isFinite(Number(stopLossPct)) || Number(stopLossPct) < 0.1 || Number(stopLossPct) > 5 || (tradingMode === 'LIVE' && (liveConfirmation !== 'I UNDERSTAND LIVE ORDERS' || !tradingConfig?.live?.configured || !tradingConfig?.autoExecutionConfigured))}>{strategyBusy ? 'Starting…' : tradingMode === 'LIVE' ? 'Start actual trading' : 'Start paper trading'}</button>}
+          <span className="strategy-footnote">{tradingMode === 'LIVE' ? (tradingConfig?.live?.configured && tradingConfig?.autoExecutionConfigured ? 'Real orders can result in financial loss.' : 'Live mode locked: enable both live server flags first.') : 'No broker orders are placed in paper mode.'}</span>
         </div>
         {strategyMessage && <div className="meta-line strategy-message">{strategyMessage}</div>}
       </section>
