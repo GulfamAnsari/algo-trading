@@ -1,40 +1,56 @@
-// Clearly-labelled deterministic sample data. Replace with a licensed live/historical
-// market-data adapter before using this application for real market decisions.
-const symbols = [
-  ['RELIANCE', 'Energy'], ['HDFCBANK', 'Banking'], ['ICICIBANK', 'Banking'],
-  ['INFY', 'IT'], ['TCS', 'IT'], ['LT', 'Infrastructure'],
-  ['SBIN', 'Banking'], ['BHARTIARTL', 'Telecom'], ['TATAMOTORS', 'Auto'],
-  ['SUNPHARMA', 'Pharma'], ['AXISBANK', 'Banking'], ['ITC', 'FMCG']
-];
-const indices = [
-  ['NIFTY 50', 'Broad market'], ['NIFTY BANK', 'Banking'],
-  ['NIFTY FINANCIAL SERVICES', 'Financials'], ['NIFTY IT', 'IT'],
-  ['NIFTY AUTO', 'Auto'], ['NIFTY PHARMA', 'Pharma'],
-  ['NIFTY METAL', 'Metal'], ['NIFTY FMCG', 'FMCG'],
-  ['NIFTY REALTY', 'Realty'], ['NIFTY MIDCAP 100', 'Midcap'],
-  ['NIFTY NEXT 50', 'Large-cap']
-];
-
-function candles(seed, base, count = 220) {
-  let price = base;
-  const out = [];
-  for (let i = 0; i < count; i++) {
-    const wave = Math.sin((i + seed) / 8) * base * 0.0012;
-    const drift = Math.cos((i + seed) / 19) * base * 0.0003;
-    const open = price;
-    const close = Math.max(1, open + wave + drift + Math.sin(i * 1.7 + seed) * base * 0.00045);
-    const high = Math.max(open, close) + base * (0.0003 + (i % 4) * 0.00008);
-    const low = Math.min(open, close) - base * (0.0003 + (i % 3) * 0.00008);
-    out.push({ time: Date.now() - (count - i) * 5 * 60_000, open, high, low, close, volume: 80000 + ((i * 7919 + seed * 101) % 150000) });
-    price = close;
-  }
-  return out;
+// Production market data must come from Kotak Neo. No generated or fallback prices.
+export function getConfiguredInstruments() {
+  const raw = process.env.KOTAK_NEO_INSTRUMENTS;
+  if (!raw) return [];
+  let parsed;
+  try { parsed = JSON.parse(raw); } catch { throw new Error('KOTAK_NEO_INSTRUMENTS must be valid JSON.'); }
+  if (!Array.isArray(parsed)) throw new Error('KOTAK_NEO_INSTRUMENTS must be a JSON array.');
+  return parsed.map(item => {
+    if (!item || typeof item.symbol !== 'string' || typeof item.neoSymbol !== 'string') throw new Error('Each instrument needs symbol and neoSymbol.');
+    if (!/^(nse_cm|bse_cm|nse_fo|bse_fo)\\|[A-Za-z0-9 _.-]+$/.test(item.neoSymbol)) throw new Error(`Invalid neoSymbol for ${item.symbol}.`);
+    return { symbol: item.symbol.toUpperCase(), name: item.name || item.symbol, sector: item.sector || 'Unclassified', neoSymbol: item.neoSymbol };
+  });
 }
-
-export function getUniverse() {
+export function normalizeKotakQuote(raw, receivedAt = new Date().toISOString()) {
+  const number = value => value === null || value === undefined || value === '' ? null : Number(value);
+  const ltp = number(raw?.ltp);
+  const open = number(raw?.ohlc?.open), high = number(raw?.ohlc?.high), low = number(raw?.ohlc?.low), previousClose = number(raw?.ohlc?.close);
+  const parseSourceTime = value => {
+    if (value === null || value === undefined || value === '') return null;
+    if (typeof value === 'number' || /^\\d+(\\.\\d+)?$/.test(String(value))) {
+      const n = Number(value);
+      const ms = n < 1e11 ? n * 1000 : n;
+      const date = new Date(ms);
+      return Number.isFinite(date.getTime()) && date.getUTCFullYear() >= 2020 ? date.toISOString() : null;
+    }
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) && date.getUTCFullYear() >= 2020 ? date.toISOString() : null;
+  };
+  const sourceTime = parseSourceTime(raw?.lstup_time);
+  const ageMs = sourceTime ? Date.now() - Date.parse(sourceTime) : null;
+  const validPrice = Number.isFinite(ltp) && ltp > 0;
+  const validOhlc = [open, high, low, previousClose].every(v => v === null || (Number.isFinite(v) && v >= 0))
+    && (high === null || low === null || high >= low)
+    && (open === null || high === null || open <= high)
+    && (open === null || low === null || open >= low);
+  const sourceFresh = ageMs !== null && ageMs >= -60000 && ageMs <= 120000;
   return {
-    source: 'DEMO — NOT LIVE MARKET DATA',
-    stocks: symbols.map(([symbol, sector], i) => ({ symbol, sector, candles: candles(i + 1, [1450, 1680, 1240, 1850, 3900, 3500, 820, 1580, 720, 1750, 1120, 450][i]) })),
-    indices: indices.map(([symbol, sector], i) => ({ symbol, sector, candles: candles(i + 31, [24500, 52000, 24500, 39000, 24000, 22000, 9500, 56000, 900, 58000, 68000][i]) }))
+    symbol: raw?.display_symbol || raw?.exchange_token || 'UNKNOWN',
+    exchange: raw?.exchange || null,
+    instrumentToken: raw?.exchange_token || null,
+    ltp: validPrice ? ltp : null,
+    change: number(raw?.change),
+    changePercent: number(raw?.per_change),
+    volume: number(raw?.last_volume),
+    ohlc: { open, high, low, previousClose },
+    sourceTimestamp: sourceTime,
+    receivedAt,
+    ageMs,
+    valid: validPrice && validOhlc,
+    fresh: sourceFresh,
+    tradableForSignals: validPrice && validOhlc && sourceFresh,
+    dataQuality: !validPrice ? 'INVALID_LTP' : !validOhlc ? 'INVALID_OHLC' : !sourceTime ? 'MISSING_OR_INVALID_SOURCE_TIMESTAMP' : !sourceFresh ? 'STALE_OR_FUTURE_QUOTE' : 'VALID',
+    depth: raw?.depth || null,
+    raw
   };
 }
