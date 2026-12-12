@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { sma, ema, rsi, calculateIndicators } from '../src/indicators.js';
+import { validatePaperOrder } from '../src/risk.js';
+
+test('SMA returns rolling arithmetic mean', () => {
+  assert.deepEqual(sma([1, 2, 3, 4], 3), [null, null, 2, 3]);
+});
+test('EMA is seeded after the requested warm-up period', () => {
+  const values = ema([1, 2, 3, 4, 5], 3);
+  assert.equal(values[0], null);
+  assert.equal(values[2], 2);
+  assert.ok(values[4] > values[3]);
+});
+test('RSI returns 100 for a monotonic rise after warm-up', () => {
+  assert.equal(rsi(Array.from({ length: 20 }, (_, i) => i + 1), 14).at(-1), 100);
+});
+test('indicator snapshot exposes core indicator groups', () => {
+  const candles = Array.from({ length: 220 }, (_, i) => ({ time: i, open: 100+i, high: 102+i, low: 99+i, close: 101+i, volume: 1000+i }));
+  const snapshot = calculateIndicators(candles);
+  assert.equal(snapshot.price, 320);
+  assert.ok(snapshot.ema[20] > 0);
+  assert.equal(snapshot.rsi14, 100);
+  assert.ok(snapshot.atr14 > 0);
+});
+test('risk engine calculates position size and rejects invalid long geometry', () => {
+  const settings = { capital: 100000, riskPerTradePct: 0.5, maxDailyLossPct: 1.5, maxTradesPerDay: 3, maxConcurrentPositions: 2, minimumRiskReward: 1.5 };
+  const good = validatePaperOrder({ side: 'BUY', entry: 100, stopLoss: 98, target: 104 }, settings, [], []);
+  assert.equal(good.valid, true);
+  assert.equal(good.quantity, 250);
+  const bad = validatePaperOrder({ side: 'BUY', entry: 100, stopLoss: 102, target: 105 }, settings, [], []);
+  assert.equal(bad.valid, false);
+});
