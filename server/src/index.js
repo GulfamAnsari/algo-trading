@@ -163,7 +163,11 @@ async function executeGeneratedLiveSignals() {
     readJson('settings.json', {}), readJson('orders.json', []), readJson('live-positions.json', [])
   ]);
   const liveTrades = positions.map(item => ({ ...item, createdAt: item.createdAt, status: item.status, pnl: Number(item.pnl || 0) }));
-  const openPositions = positions.filter(item => item.status === 'OPEN' && Number(item.filledQuantity || 0) > 0);\n  const pendingEntries = orders.filter(item => ['LIVE_SIGNAL_ENTRY', 'LIVE_LIMIT'].includes(item.type) && item.status === 'SUBMITTED');\n  const todayKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());\n  const entriesToday = orders.filter(item => ['LIVE_SIGNAL_ENTRY', 'LIVE_LIMIT'].includes(item.type) && item.createdAt && new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(item.createdAt)) === todayKey).length;\n  if (entriesToday >= 3) return { skipped: true, reason: 'Maximum three live entry orders per day reached.' };
+  const openPositions = positions.filter(item => item.status === 'OPEN' && Number(item.filledQuantity || 0) > 0);
+  const pendingEntries = orders.filter(item => ['LIVE_SIGNAL_ENTRY', 'LIVE_LIMIT'].includes(item.type) && item.status === 'SUBMITTED');
+  const todayKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const entriesToday = orders.filter(item => ['LIVE_SIGNAL_ENTRY', 'LIVE_LIMIT'].includes(item.type) && item.createdAt && new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(item.createdAt)) === todayKey).length;
+  if (entriesToday >= 3) return { skipped: true, reason: 'Maximum three live entry orders per day reached.' };
   const submitted = [];
   for (const signal of candidates) {
     if (submitted.length >= 1 || openPositions.length + pendingEntries.length + submitted.length >= 2) break;
