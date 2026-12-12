@@ -6,7 +6,7 @@ import { readJson, writeJson } from './storage.js';
 import { validatePaperOrder } from './risk.js';
 import { scoreInstrument } from './strategy.js';
 import { kotakStatus, loginKotakNeo, getKotakQuotes, getKotakHistorical, getKotakInstrumentMaster } from './kotakNeo.js';
-import { getConfiguredInstruments, normalizeKotakQuote } from './market.js';
+import { getConfiguredInstruments, normalizeKotakQuote, extractKotakQuoteRows } from './market.js';
 
 const app = express();
 const PORT = Number(process.env.PORT || 4000);
@@ -26,7 +26,7 @@ app.get('/api/kotak/instruments', async (_req, res, next) => {
 app.post('/api/kotak/quotes', async (req, res, next) => {
   try {
     const result = await getKotakQuotes(req.body.instruments, req.body.filter || 'all');
-    const rows = Array.isArray(result) ? result : Array.isArray(result?.data) ? result.data : [];
+    const rows = extractKotakQuoteRows(result);
     const receivedAt = new Date().toISOString();
     res.json({ provider: 'KOTAK_NEO', receivedAt, quotes: rows.map(row => normalizeKotakQuote(row, receivedAt)), liveOrdersEnabled: false });
   } catch (e) { next(e); }
@@ -101,6 +101,49 @@ app.post('/api/paper/orders', async (req, res, next) => {
     res.status(201).json({ trade, risk });
   } catch (e) { next(e); }
 });
+
+app.post('/api/paper/monitor', async (_req, res, next) => {
+  try {
+    const trades = await readJson('trades.json', []);
+    const openTrades = trades.filter(t => t.status === 'OPEN');
+    if (!openTrades.length) return res.json({ checked: 0, closed: [], mode: 'PAPER' });
+    const configured = getConfiguredInstruments();
+    const symbols = new Map(configured.map(item => [item.symbol, item]));
+    const needed = [...new Set(openTrades.map(t => t.symbol))].map(symbol => symbols.get(symbol)).filter(Boolean);
+    if (!needed.length) return res.json({ checked: 0, closed: [], warning: 'Open paper trades have no matching configured Kotak instruments.' });
+    const response = await getKotakQuotes(needed.map(item => item.neoSymbol), 'all');
+    const receivedAt = new Date().toISOString();
+    const quotes = extractKotakQuoteRows(response).map(row => normalizeKotakQuote(row, receivedAt));
+    const quoteBySymbol = new Map(needed.map(item => {
+      const quote = quotes.find(q => q.instrumentToken === item.neoSymbol.split('|')[1] || q.symbol === item.symbol);
+      return [item.symbol, quote];
+    }));
+    const closed = [];
+    for (const trade of openTrades) {
+      const quote = quoteBySymbol.get(trade.symbol);
+      if (!quote?.tradableForSignals) continue;
+      const hitStop = trade.side === 'BUY' ? quote.ltp <= trade.stopLoss : quote.ltp >= trade.stopLoss;
+      const hitTarget = trade.side === 'BUY' ? quote.ltp >= trade.target : quote.ltp <= trade.target;
+      if (!hitStop && !hitTarget) continue;
+      trade.exit = quote.ltp;
+      trade.pnl = Number(((trade.side === 'BUY' ? trade.exit - trade.entry : trade.entry - trade.exit) * trade.quantity).toFixed(2));
+      trade.status = 'CLOSED';
+      trade.exitReason = hitStop ? 'STOP_LOSS' : 'TARGET';
+      trade.closedAt = receivedAt;
+      trade.updatedAt = receivedAt;
+      trade.exitSource = 'KOTAK_NEO';
+      closed.push(trade);
+    }
+    if (closed.length) {
+      await writeJson('trades.json', trades);
+      const orders = await readJson('orders.json', []);
+      for (const trade of closed) orders.unshift({ id: crypto.randomUUID(), tradeId: trade.id, symbol: trade.symbol, side: trade.side === 'BUY' ? 'SELL' : 'BUY', type: 'PAPER_EXIT', status: 'SIMULATED_FILLED', quantity: trade.quantity, price: trade.exit, reason: trade.exitReason, createdAt: receivedAt });
+      await writeJson('orders.json', orders);
+    }
+    res.json({ checked: openTrades.length, closed, mode: 'PAPER', provider: 'KOTAK_NEO', timestampValidated: true });
+  } catch (e) { next(e); }
+});
+
 app.post('/api/paper/trades/:id/close', async (req, res, next) => {
   try {
     const exitPrice = Number(req.body.exitPrice);
