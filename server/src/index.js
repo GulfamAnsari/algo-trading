@@ -5,9 +5,10 @@ import { calculateIndicators } from './indicators.js';
 import { readJson, writeJson } from './storage.js';
 import { validatePaperOrder } from './risk.js';
 import { scoreInstrument } from './strategy.js';
-import { kotakStatus, loginKotakNeo, getKotakQuotes, getKotakHistorical, getKotakInstrumentMaster } from './kotakNeo.js';
+import { kotakStatus, loginKotakNeo, getKotakQuotes, getKotakHistorical, getKotakInstrumentMaster, placeKotakOrder, getKotakOrderBook, getKotakTradeBook, cancelKotakOrder } from './kotakNeo.js';
 import { getConfiguredInstruments, normalizeKotakQuote, extractKotakQuoteRows } from './market.js';
 import { refreshKotakNseMaster, searchKotakNseMaster } from './instrumentMaster.js';
+import { armLiveTrading, disarmLiveTrading, liveTradingStatus, requireLiveTradingArmed } from './liveGate.js';
 
 const app = express();
 const PORT = Number(process.env.PORT || 4000);
@@ -16,7 +17,53 @@ app.disable('x-powered-by');
 app.use(cors({ origin: (process.env.CORS_ORIGIN || 'http://localhost:5173').split(',').map(x => x.trim()) }));
 app.use(express.json({ limit: '64kb' }));
 
-app.get('/api/health', (_req, res) => res.json({ ok: true, app: 'algo-trading-workbench', marketDataMode: 'KOTAK_NEO_ONLY', tradingMode: 'PAPER_ONLY', liveTradingEnabled: false }));
+app.get('/api/health', (_req, res) => res.json({ ok: true, app: 'algo-trading-workbench', marketDataMode: 'KOTAK_NEO_ONLY', tradingMode: liveTradingStatus().armed ? 'LIVE_ARMED' : 'PAPER_ONLY', liveTrading: liveTradingStatus() }));
+app.get('/api/live/status', (_req, res) => res.json(liveTradingStatus()));
+app.post('/api/live/arm', (req, res) => {
+  try { res.json(armLiveTrading(req.body?.confirmation)); } catch (e) { res.status(403).json({ error: e.message }); }
+});
+app.post('/api/live/disarm', (_req, res) => res.json(disarmLiveTrading()));
+app.get('/api/live/orders', async (_req, res, next) => {
+  try { requireLiveTradingArmed(); res.json(await getKotakOrderBook()); } catch (e) { next(e); }
+});
+app.get('/api/live/trades', async (_req, res, next) => {
+  try { requireLiveTradingArmed(); res.json(await getKotakTradeBook()); } catch (e) { next(e); }
+});
+app.post('/api/live/orders', async (req, res, next) => {
+  try {
+    requireLiveTradingArmed();
+    const symbol = String(req.body?.symbol || '').trim().toUpperCase();
+    const instrument = getConfiguredInstruments().find(item => item.symbol === symbol);
+    if (!instrument) return res.status(400).json({ error: 'Instrument is not configured from the Kotak scrip master.' });
+    const quoteResponse = await getKotakQuotes([instrument.neoSymbol], 'all');
+    const quoteRows = extractKotakQuoteRows(quoteResponse);
+    if (!quoteRows.length) return res.status(409).json({ error: 'Kotak returned no quote. No order submitted.' });
+    const quote = normalizeKotakQuote(quoteRows[0]);
+    if (!quote.tradableForSignals) return res.status(409).json({ error: 'Live order blocked: quote is stale or invalid.', dataQuality: quote.dataQuality });
+    const master = await searchKotakNseMaster(symbol);
+    const matched = master.results.find(item => item.symbol === symbol);
+    if (!matched) return res.status(409).json({ error: 'Trading symbol could not be resolved from the current Kotak scrip master.' });
+    const settings = await readJson('settings.json', {});
+    const trades = await readJson('trades.json', []);
+    const openTrades = trades.filter(t => t.status === 'OPEN');
+    const risk = validatePaperOrder({ ...req.body, symbol, entry: quote.ltp }, settings, trades, openTrades);
+    if (!risk.valid) return res.status(400).json({ error: 'Live order rejected by risk controls.', risk });
+    const maxNotional = Number(process.env.KOTAK_NEO_MAX_ORDER_VALUE || 25000);
+    if (risk.estimatedExposure > maxNotional) return res.status(400).json({ error: 'Order exceeds configured live notional cap.', maxNotional, risk });
+    const tick = 0.05;
+    const rawLimit = quote.ltp * (req.body.side === 'BUY' ? 1.001 : 0.999);
+    const limitPrice = Number((Math.round(rawLimit / tick) * tick).toFixed(2));
+    const placed = await placeKotakOrder({ tradingSymbol: matched.tradingSymbol, side: req.body.side, quantity: risk.quantity, price: limitPrice });
+    const now = new Date().toISOString();
+    const orders = await readJson('orders.json', []);
+    orders.unshift({ id: crypto.randomUUID(), brokerOrderId: placed.orderId, symbol, side: req.body.side, type: 'LIVE_LIMIT', status: 'SUBMITTED', quantity: risk.quantity, limitPrice, createdAt: now, source: 'KOTAK_NEO' });
+    await writeJson('orders.json', orders);
+    res.status(202).json({ submitted: true, brokerOrderId: placed.orderId, symbol, quantity: risk.quantity, limitPrice, risk, warning: 'Order submitted; verify final fill state in the Kotak order book before assuming a position exists.' });
+  } catch (e) { next(e); }
+});
+app.post('/api/live/orders/:id/cancel', async (req, res, next) => {
+  try { requireLiveTradingArmed(); res.json(await cancelKotakOrder(req.params.id)); } catch (e) { next(e); }
+});
 app.get('/api/kotak/status', (_req, res) => res.json(kotakStatus()));
 app.post('/api/kotak/login', async (req, res, next) => {
   try { res.json(await loginKotakNeo({ totp: req.body.totp, mpin: req.body.mpin })); } catch (e) { next(e); }
@@ -86,7 +133,8 @@ app.get('/api/settings', async (_req, res, next) => { try { res.json(await readJ
 app.put('/api/settings', async (req, res, next) => {
   try {
     const current = await readJson('settings.json', {});
-    const nextSettings = { ...current, ...req.body, liveTradingEnabled: false, mode: 'paper' };
+    const { liveTradingEnabled, mode, ...safeUpdates } = req.body || {};
+    const nextSettings = { ...current, ...safeUpdates, liveTradingEnabled: false, mode: 'paper' };
     res.json(await writeJson('settings.json', nextSettings));
   } catch (e) { next(e); }
 });
