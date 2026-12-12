@@ -95,3 +95,56 @@ export async function getKotakHistorical({ exchange = 'nse_cm', token, fromDate,
 export async function getKotakInstrumentMaster() {
   return marketGet('script-details/1.0/masterscrip/file-paths');
 }
+
+
+function requireTradingSession() {
+  if (!session?.tradeToken || !session?.sid || !session?.baseUrl) throw new Error('Authenticate Kotak Neo before using trading endpoints.');
+  return session;
+}
+
+async function tradingRequest(path, payload) {
+  const current = requireTradingSession();
+  const headers = {
+    accept: 'application/json',
+    Auth: current.tradeToken,
+    Sid: current.sid,
+    'neo-fin-key': FIN_KEY,
+    'Content-Type': 'application/x-www-form-urlencoded'
+  };
+  const options = payload === undefined
+    ? { method: 'GET', headers }
+    : { method: 'POST', headers, body: new URLSearchParams({ jData: JSON.stringify(payload) }).toString() };
+  return apiRequest(`${current.baseUrl.replace(/\/$/, '')}/${path}`, options);
+}
+
+export async function placeKotakOrder({ tradingSymbol, side, quantity, price, product = 'MIS' }) {
+  if (!/^[A-Z0-9&._-]+$/.test(String(tradingSymbol || ''))) throw new Error('Invalid Kotak trading symbol.');
+  if (!['BUY', 'SELL'].includes(side)) throw new Error('Side must be BUY or SELL.');
+  if (!Number.isSafeInteger(Number(quantity)) || Number(quantity) <= 0) throw new Error('Quantity must be a positive integer.');
+  if (!Number.isFinite(Number(price)) || Number(price) <= 0) throw new Error('A positive limit price is required.');
+  if (!['MIS'].includes(product)) throw new Error('Only MIS intraday product is allowed by this live integration.');
+  const payload = {
+    am: 'NO', dq: '0', es: 'nse_cm', mp: '0', pc: product, pf: 'N',
+    pr: String(Number(price)), pt: 'L', qt: String(Number(quantity)), rt: 'DAY',
+    tp: '0', ts: String(tradingSymbol), tt: side === 'BUY' ? 'B' : 'S', os: 'NEOTRADEAPI'
+  };
+  const result = await tradingRequest('quick/order/rule/ms/place', payload);
+  const orderId = result?.nOrdNo || result?.data?.nOrdNo;
+  if (result?.stat === 'Not_Ok' || !orderId) throw new Error(result?.emsg || result?.message || 'Kotak did not confirm the live order number.');
+  return { orderId: String(orderId), raw: result };
+}
+
+export async function getKotakOrderBook() {
+  return tradingRequest('quick/user/orders');
+}
+
+export async function getKotakTradeBook() {
+  return tradingRequest('quick/user/trades');
+}
+
+export async function cancelKotakOrder(orderId) {
+  if (!/^\d{8,30}$/.test(String(orderId || ''))) throw new Error('Invalid Kotak order ID.');
+  const result = await tradingRequest('quick/order/cancel', { on: String(orderId), am: 'NO' });
+  if (result?.stat === 'Not_Ok') throw new Error(result?.emsg || 'Kotak rejected the cancel request.');
+  return result;
+}
