@@ -72,7 +72,7 @@ export async function getKotakQuotes(instruments, filter = 'all') {
   if (!allowedFilters.has(filter)) throw new Error('Unsupported Kotak quote filter.');
   const query = instruments.map(value => {
     const item = String(value).trim();
-    if (!/^(nse_cm|bse_cm|nse_fo|bse_fo|cde_fo)\\|[A-Za-z0-9 _.-]+$/.test(item)) throw new Error(`Invalid Kotak instrument: ${item}`);
+    if (!/^(nse_cm|bse_cm|nse_fo|bse_fo|cde_fo)\|[A-Za-z0-9 _.-]+$/.test(item)) throw new Error(`Invalid Kotak instrument: ${item}`);
     return item;
   }).join(',');
   return marketGet(`script-details/1.0/quotes/neosymbol/${encodeURIComponent(query).replaceAll('%2C', ',')}/${encodeURIComponent(filter)}`);
@@ -80,7 +80,7 @@ export async function getKotakQuotes(instruments, filter = 'all') {
 export async function getKotakHistorical({ exchange = 'nse_cm', token, fromDate, toDate, interval = '5min' }) {
   if (!token || !fromDate || !toDate) throw new Error('token, fromDate and toDate are required.');
   if (!['nse_cm','nse_fo','bse_cm','bse_fo'].includes(exchange)) throw new Error('Unsupported historical-data exchange.');
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(fromDate) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(toDate)) throw new Error('Dates must use YYYY-MM-DD.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fromDate) || !/^\d{4}-\d{2}-\d{2}$/.test(toDate)) throw new Error('Dates must use YYYY-MM-DD.');
   const allowed = new Set(['1min','3min','5min','10min','15min','30min','60min','D','W']);
   if (!allowed.has(interval)) throw new Error('Unsupported candle interval.');
   const from = Date.parse(`${fromDate}T00:00:00Z`), to = Date.parse(`${toDate}T00:00:00Z`);
