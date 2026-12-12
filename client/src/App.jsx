@@ -50,7 +50,7 @@ export default function App() {
         setMarket(m);
         if (Date.now() - lastSignalFetchRef.current >= 5 * 60 * 1000) {
           lastSignalFetchRef.current = Date.now();
-          try { const signalData = await api.signals(); setSignals(signalData.signals || []); setSignalUpdatedAt(signalData.generatedAt || new Date().toISOString()); }
+          try { const signalData = await api.signals(selectedUniverse || undefined); setSignals(signalData.signals || []); setSignalUpdatedAt(signalData.generatedAt || new Date().toISOString()); }
           catch (signalError) { setSignals([]); setSignalUpdatedAt(null); console.warn('Signal generation unavailable:', signalError.message); }
         }
         try { await api.monitorPaper(); } catch (monitorError) { console.warn('Paper monitor skipped:', monitorError.message); }
