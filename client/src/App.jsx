@@ -15,6 +15,10 @@ export default function App() {
   const [mpin, setMpin] = useState('');
   const [loginBusy, setLoginBusy] = useState(false);
   const [lastRefresh, setLastRefresh] = useState(null);
+  const [instrumentQuery, setInstrumentQuery] = useState('');
+  const [instrumentResults, setInstrumentResults] = useState([]);
+  const [masterBusy, setMasterBusy] = useState(false);
+  const [masterMessage, setMasterMessage] = useState('');
 
   const refresh = useCallback(async () => {
     setLoading(true); setError('');
@@ -43,6 +47,18 @@ export default function App() {
     const timer = window.setInterval(refresh, 15000);
     return () => window.clearInterval(timer);
   }, [refresh]);
+
+  const refreshMaster = async () => {
+    setMasterBusy(true); setMasterMessage('Downloading latest Kotak NSE cash scrip master...');
+    try { const result = await api.refreshInstrumentMaster(); setMasterMessage('Loaded ' + result.count + ' NSE equity instruments. Search to find exact pSymbol values.'); const found = await api.searchInstruments(instrumentQuery); setInstrumentResults(found.results || []); }
+    catch (e) { setMasterMessage(e.message); }
+    finally { setMasterBusy(false); }
+  };
+  const searchMaster = async value => {
+    setInstrumentQuery(value);
+    try { const found = await api.searchInstruments(value); setInstrumentResults(found.results || []); }
+    catch { setInstrumentResults([]); }
+  };
 
   const login = async event => {
     event.preventDefault(); setLoginBusy(true); setError('');
@@ -89,6 +105,13 @@ export default function App() {
         </form>
         <p className="form-hint">Never share your TOTP, MPIN, API token or session token. Session is memory-only and must be re-authenticated after server restart.</p>
       </section>}
+
+      <section className="panel">
+        <div className="panel-heading"><div><h2>Kotak instrument master</h2><p>Download the official NSE cash scrip master and resolve exact pSymbol values. This does not automatically add symbols to your trading universe.</p></div><button className="primary-button" onClick={refreshMaster} disabled={masterBusy || !status?.authenticated}>{masterBusy ? "Refreshing..." : "Refresh scrip master"}</button></div>
+        {masterMessage && <div className="meta-line">{masterMessage}</div>}
+        <label className="instrument-search">Search symbol or trading symbol<input value={instrumentQuery} onChange={e => searchMaster(e.target.value)} placeholder="e.g. RELIANCE, HDFCBANK" /></label>
+        {instrumentResults.length > 0 && <div className="table-wrap"><table><thead><tr><th>SYMBOL</th><th>TRADING SYMBOL</th><th>pSymbol / NEO SYMBOL</th></tr></thead><tbody>{instrumentResults.slice(0,20).map(item => <tr key={item.pSymbol}><td>{item.symbol}</td><td>{item.tradingSymbol}</td><td><code>{item.neoSymbol}</code></td></tr>)}</tbody></table></div>}
+      </section>
 
       <section className="panel">
         <div className="panel-heading"><div><h2>Configured instrument quotes</h2><p>Exact symbols must come from the Kotak Neo scrip master.</p></div><span className="tag green">{market?.provider || 'WAITING FOR SESSION'}</span></div>
