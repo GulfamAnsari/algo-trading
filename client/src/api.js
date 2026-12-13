@@ -38,7 +38,11 @@ export const api = {
   armLive: confirmation => request('/api/live/arm', { method: 'POST', body: JSON.stringify({ confirmation }) }),
   disarmLive: () => request('/api/live/disarm', { method: 'POST' }),
   settings: () => request('/api/settings'),
-  updateSettings: payload => request('/api/settings', { method: 'PUT', body: JSON.stringify(payload) }),
+  updateSettings: payload => {
+    const keys = ['capital', 'riskPerTradePct', 'maxDailyLossPct', 'maxTradesPerDay', 'maxConcurrentPositions', 'minimumRiskReward', 'minSignalScore', 'minVolumeMultiplier', 'targetRiskReward', 'cooldownMinutes', 'maxConsecutiveLosses', 'allowLong', 'allowShort'];
+    const settings = Object.fromEntries(keys.filter(key => payload?.[key] !== undefined).map(key => [key, payload[key]]));
+    return request('/api/settings', { method: 'PUT', body: JSON.stringify(settings) });
+  },
   createOrder: payload => request('/api/paper/orders', { method: 'POST', body: JSON.stringify(payload) }),
   monitorPaper: () => request('/api/paper/monitor', { method: 'POST' }),
   closeTrade: (id, exitPrice) => request('/api/paper/trades/' + encodeURIComponent(id) + '/close', { method: 'POST', body: JSON.stringify({ exitPrice }) })
