@@ -31,6 +31,7 @@ export const api = {
   trades: () => request('/api/trades'),
   signals: universe => request('/api/signals' + (universe ? '?universe=' + encodeURIComponent(universe) : '')),
   tradingConfig: () => request('/api/trading/config'),
+  updateStrategies: strategies => request('/api/trading/strategies', { method: 'PATCH', body: JSON.stringify({ strategies }) }),
   refreshUniverses: () => request('/api/trading/universes/refresh', { method: 'POST' }),
   startTrading: payload => request('/api/trading/session/start', { method: 'POST', body: JSON.stringify(payload) }),
   stopTrading: () => request('/api/trading/session/stop', { method: 'POST' }),
