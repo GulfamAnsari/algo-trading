@@ -28,6 +28,11 @@ export default function App() {
   const [paperBusy, setPaperBusy] = useState(false);
   const [paperMessage, setPaperMessage] = useState('');
   const [tradingConfig, setTradingConfig] = useState(null);
+  const [tradingSettings, setTradingSettings] = useState({ capital:75000, riskPerTradePct:0.5, maxDailyLossPct:1.5, maxTradesPerDay:3, maxConcurrentPositions:2, minimumRiskReward:1.5, minSignalScore:80, minVolumeMultiplier:1, targetRiskReward:1.5, cooldownMinutes:15, allowLong:true, allowShort:true });
+  const [settingsBusy, setSettingsBusy] = useState(false);
+  const [settingsMessage, setSettingsMessage] = useState('');
+  const [analyticsRange, setAnalyticsRange] = useState('ALL');
+  const [stockSort, setStockSort] = useState({ key:'changePercent', direction:'desc' });
   const [tradingMode, setTradingMode] = useState('PAPER');
   const [selectedUniverse, setSelectedUniverse] = useState('');
   const [stopLossPct, setStopLossPct] = useState('1');
@@ -48,7 +53,7 @@ export default function App() {
     try {
       const s = await api.kotakStatus();
       setStatus(s);
-      try { const config = await api.tradingConfig(); setTradingConfig(config); setSelectedUniverse(current => current || (config.session?.running ? config.session.universe : config.universes?.find(item => item.available)?.id) || 'CUSTOM'); if (config.session?.running) { setTradingMode(config.session.mode); setStopLossPct(String(config.session.stopLossPct)); } } catch (configError) { console.warn('Trading configuration unavailable:', configError.message); }
+      try { const config = await api.tradingConfig(); setTradingConfig(config); setTradingSettings(config.tradingSettings || current => current); setSelectedUniverse(current => current || (config.session?.running ? config.session.universe : config.universes?.find(item => item.available)?.id) || 'CUSTOM'); if (config.session?.running) { setTradingMode(config.session.mode); setStopLossPct(String(config.session.stopLossPct)); } } catch (configError) { console.warn('Trading configuration unavailable:', configError.message); }
       const t = await api.trades();
       setTrades(t);
       if (s.authenticated) {
@@ -107,6 +112,8 @@ export default function App() {
     let armedStatus = null;
     try {
       if (tradingMode === 'LIVE') { armedStatus = await api.armLive(liveConfirmation); armedHere = true; }
+      const savedSettings = await api.updateSettings(tradingSettings);
+      setTradingSettings(savedSettings);
       const result = await api.startTrading({ mode: tradingMode, universe: selectedUniverse, stopLossPct: Number(stopLossPct) });
       setTradingConfig(current => ({ ...current, session: result.session, live: armedStatus || current?.live }));
       setStrategyMessage(result.message);
@@ -137,6 +144,19 @@ export default function App() {
     } catch (e) { setStrategyMessage(e.message); }
     finally { setStrategyBusy(false); }
   };
+
+  const updateTradingSetting = (key, value) => setTradingSettings(current => ({ ...current, [key]: value }));
+  const saveTradingSettings = async () => {
+    setSettingsBusy(true); setSettingsMessage('');
+    try {
+      const saved = await api.updateSettings(tradingSettings);
+      setTradingSettings(saved);
+      setTradingConfig(current => ({ ...current, tradingSettings: saved }));
+      setSettingsMessage('Trading parameters saved. The running paper strategy reads risk and entry filters on its next scan.');
+    } catch (e) { setSettingsMessage(e.message); }
+    finally { setSettingsBusy(false); }
+  };
+  const changeStockSort = key => setStockSort(current => ({ key, direction: current.key === key && current.direction === 'desc' ? 'asc' : 'desc' }));
 
   const toggleStrategy = async (key, enabled) => {
     setStrategyToggleBusy(key);
@@ -211,6 +231,28 @@ export default function App() {
   const pnl = closedTrades.reduce((sum, t) => sum + Number(t.pnl || 0), 0);
   const winningTrades = closedTrades.filter(t => Number(t.pnl || 0) > 0).length;
   const winRate = closedTrades.length ? Math.round(winningTrades / closedTrades.length * 100) : null;
+  const todayKey = new Date().toLocaleDateString('en-CA', { timeZone:'Asia/Kolkata' });
+  const analyticsCutoff = analyticsRange === '7D' ? Date.now()-7*86400000 : analyticsRange === '30D' ? Date.now()-30*86400000 : analyticsRange === 'TODAY' ? new Date(todayKey+'T00:00:00+05:30').getTime() : 0;
+  const analyticsClosed = closedTrades.filter(t => Date.parse(t.closedAt || t.updatedAt || t.createdAt || 0) >= analyticsCutoff);
+  const analyticsOpen = openTrades.filter(t => Date.parse(t.createdAt || 0) >= analyticsCutoff);
+  const analyticsRealized = analyticsClosed.reduce((sum,t)=>sum+Number(t.pnl||0),0);
+  const marketBySymbol = new Map((market?.instruments || []).map(item=>[item.symbol,item.quote]));
+  const analyticsUnrealized = analyticsOpen.reduce((sum,t)=>{const q=marketBySymbol.get(t.symbol); return sum+(q?.tradableForSignals ? (t.side==='BUY'?q.ltp-t.entry:t.entry-q.ltp)*t.quantity : 0);},0);
+  const analyticsWinners = analyticsClosed.filter(t=>Number(t.pnl||0)>0);
+  const analyticsLosers = analyticsClosed.filter(t=>Number(t.pnl||0)<0);
+  const analyticsWinRate = analyticsClosed.length ? Math.round(analyticsWinners.length/analyticsClosed.length*100) : null;
+  const grossProfit = analyticsWinners.reduce((sum,t)=>sum+Number(t.pnl||0),0);
+  const grossLoss = Math.abs(analyticsLosers.reduce((sum,t)=>sum+Number(t.pnl||0),0));
+  const analyticsProfitFactor = grossLoss ? (grossProfit/grossLoss).toFixed(2) : grossProfit ? '∞' : '—';
+  const analyticsSorted = [...analyticsClosed].sort((a,b)=>Date.parse(a.closedAt||a.createdAt)-Date.parse(b.closedAt||b.createdAt));
+  let equity=0, peak=0, maxDrawdown=0;
+  analyticsSorted.forEach(t=>{equity+=Number(t.pnl||0); peak=Math.max(peak,equity); maxDrawdown=Math.max(maxDrawdown,peak-equity);});
+  const sortedInstruments = [...(market?.instruments || [])].sort((a,b)=>{
+    const get = item => stockSort.key === 'symbol' ? item.symbol : stockSort.key === 'ltp' ? Number(item.quote?.ltp ?? -Infinity) : stockSort.key === 'volume' ? Number(item.quote?.volume ?? -Infinity) : Number(item.quote?.changePercent ?? -Infinity);
+    const av=get(a), bv=get(b); const compare=typeof av==='string'?av.localeCompare(bv):av-bv;
+    return stockSort.direction==='asc'?compare:-compare;
+  });
+
 
   return <div className="app-shell">
     <aside className="sidebar">
@@ -259,9 +301,26 @@ export default function App() {
           </select><small>Choose NIFTY 50, NIFTY 100 or your custom configured watchlist.</small></div>
           <div className="strategy-field"><label htmlFor="stop-pct">Stop-loss distance</label><div className="percent-input"><input id="stop-pct" type="number" min="0.1" max="5" step="0.1" value={stopLossPct} onChange={e => setStopLossPct(e.target.value)} disabled={!!tradingConfig?.session?.running}/><span>%</span></div><small>Strategy target is calculated at 1.5× stop distance.</small></div>
         </div>
+        <div className="parameter-heading"><div><b>Strategy & risk parameters</b><span>These values control position sizing, trade frequency and signal quality.</span></div><button type="button" className="sync-universe-button" onClick={saveTradingSettings} disabled={settingsBusy || !!tradingConfig?.session?.running}>{settingsBusy?'Saving…':'Save parameters'}</button></div>
+        <div className="parameter-grid">
+          <label>Trading capital (₹)<input type="number" min="1000" step="1000" value={tradingSettings.capital} onChange={e=>updateTradingSetting('capital',Number(e.target.value))}/><small>Caps position value and determines the rupee risk budget.</small></label>
+          <label>Risk per trade (%)<input type="number" min="0.1" max="2" step="0.1" value={tradingSettings.riskPerTradePct} onChange={e=>updateTradingSetting('riskPerTradePct',Number(e.target.value))}/><small>Limits planned loss if the stop is hit; quantity is sized from this.</small></label>
+          <label>Daily max loss (%)<input type="number" min="0.1" max="10" step="0.1" value={tradingSettings.maxDailyLossPct} onChange={e=>updateTradingSetting('maxDailyLossPct',Number(e.target.value))}/><small>Stops new entries after realized losses reach this daily budget.</small></label>
+          <label>Max trades per day<input type="number" min="1" max="20" step="1" value={tradingSettings.maxTradesPerDay} onChange={e=>updateTradingSetting('maxTradesPerDay',Number(e.target.value))}/><small>Prevents overtrading and repeated low-quality setups.</small></label>
+          <label>Max concurrent positions<input type="number" min="1" max="10" step="1" value={tradingSettings.maxConcurrentPositions} onChange={e=>updateTradingSetting('maxConcurrentPositions',Number(e.target.value))}/><small>Caps simultaneous exposure across symbols.</small></label>
+          <label>Minimum risk/reward<input type="number" min="1" max="5" step="0.1" value={tradingSettings.minimumRiskReward} onChange={e=>updateTradingSetting('minimumRiskReward',Number(e.target.value))}/><small>Rejects trades where target reward is too small versus stop risk.</small></label>
+          <label>Target risk/reward<input type="number" min="1" max="5" step="0.1" value={tradingSettings.targetRiskReward} onChange={e=>updateTradingSetting('targetRiskReward',Number(e.target.value))}/><small>Sets the automated target distance as a multiple of stop distance.</small></label>
+          <label>Minimum signal score<input type="number" min="50" max="100" step="1" value={tradingSettings.minSignalScore} onChange={e=>updateTradingSetting('minSignalScore',Number(e.target.value))}/><small>Higher scores demand stronger agreement between enabled indicators.</small></label>
+          <label>Minimum volume ratio<input type="number" min="0" max="10" step="0.1" value={tradingSettings.minVolumeMultiplier} onChange={e=>updateTradingSetting('minVolumeMultiplier',Number(e.target.value))}/><small>Requires latest 5-minute volume to meet this multiple of its 20-candle average.</small></label>
+          <label>Symbol cooldown (minutes)<input type="number" min="0" max="240" step="5" value={tradingSettings.cooldownMinutes} onChange={e=>updateTradingSetting('cooldownMinutes',Number(e.target.value))}/><small>Prevents repeatedly re-entering the same stock too quickly.</small></label>
+          <label className="parameter-check"><input type="checkbox" checked={tradingSettings.allowLong} onChange={e=>updateTradingSetting('allowLong',e.target.checked)}/> Allow long / BUY entries<small>Disable if your strategy should only take short setups.</small></label>
+          <label className="parameter-check"><input type="checkbox" checked={tradingSettings.allowShort} onChange={e=>updateTradingSetting('allowShort',e.target.checked)}/> Allow short / SELL entries<small>Disable if your strategy should only take long setups.</small></label>
+        </div>
+        {settingsMessage && <div className="meta-line">{settingsMessage}</div>}
         {tradingMode === 'LIVE' && !tradingConfig?.session?.running && <div className="live-confirm-panel"><b>Live trading confirmation required</b><p>Live execution also requires both server flags to be enabled. The live arming window expires after 15 minutes.</p><label>Type exactly: I UNDERSTAND LIVE ORDERS<input value={liveConfirmation} onChange={e => setLiveConfirmation(e.target.value)} placeholder="I UNDERSTAND LIVE ORDERS" autoComplete="off"/></label></div>}
         {tradingMode === 'LIVE' && tradingConfig?.session?.running && !tradingConfig?.live?.armed && <div className="live-confirm-panel"><b>Live execution gate expired or disarmed</b><p>Re-arm the 15-minute live execution window to allow new signal entries.</p><label>Type exactly: I UNDERSTAND LIVE ORDERS<input value={liveConfirmation} onChange={e => setLiveConfirmation(e.target.value)} placeholder="I UNDERSTAND LIVE ORDERS" autoComplete="off"/></label><button type="button" className="live-start-button" onClick={rearmLive} disabled={strategyBusy || liveConfirmation !== 'I UNDERSTAND LIVE ORDERS' || !tradingConfig?.live?.configured || !tradingConfig?.autoExecutionConfigured}>{strategyBusy ? 'Re-arming…' : 'Re-arm live execution'}</button></div>}
         {tradingConfig?.session?.running && <div className="running-session"><span className="pulse-dot"/><div><b>{tradingConfig.session.mode === 'LIVE' ? 'Live strategy active' : 'Paper strategy active'}</b><small>{tradingConfig.session.universe} · {tradingConfig.session.instrumentCount} stocks · {tradingConfig.session.stopLossPct}% stop-loss · Started {dateTime(tradingConfig.session.startedAt)}</small></div></div>}
+        {tradingConfig?.session?.running && <div className="runner-status-card"><div><b>Automatic paper-trading runner</b><span>{tradingConfig.runnerStatus?.checkedAt ? 'Last scan: '+dateTime(tradingConfig.runnerStatus.checkedAt) : 'Waiting for first scheduled scan'}</span></div><strong className={tradingConfig.runnerStatus?.created ? 'positive' : 'muted'}>{tradingConfig.runnerStatus?.created ? 'ORDER SIMULATED' : 'NO ORDER'}</strong><p>{tradingConfig.runnerStatus?.reason || 'The runner scans every 5 minutes during the 09:20–15:00 IST market window. It only enters when signals, quote freshness and risk checks all pass.'}</p><small>{tradingConfig.runnerStatus?.candidates ?? '—'} eligible candidates · {tradingConfig.runnerStatus?.rejections?.length || 0} risk rejections</small></div>}
         <div className="strategy-actions">{tradingConfig?.session?.running
           ? <button type="button" className="stop-button" onClick={stopStrategy} disabled={strategyBusy}>{strategyBusy ? 'Stopping…' : 'Stop strategy'}</button>
           : <button type="button" className={tradingMode === 'LIVE' ? 'live-start-button' : 'primary-button'} onClick={startStrategy} disabled={strategyBusy || !status?.authenticated || !selectedUniverse || !Number.isFinite(Number(stopLossPct)) || Number(stopLossPct) < 0.1 || Number(stopLossPct) > 5 || (tradingMode === 'LIVE' && (liveConfirmation !== 'I UNDERSTAND LIVE ORDERS' || !tradingConfig?.live?.configured || !tradingConfig?.autoExecutionConfigured))}>{strategyBusy ? 'Starting…' : tradingMode === 'LIVE' ? 'Start actual trading' : 'Start paper trading'}</button>}
@@ -314,7 +373,7 @@ export default function App() {
         {signals.length > 0 && <div className="table-wrap"><table><thead><tr><th>SYMBOL</th><th>DIRECTION</th><th>SCORE</th><th>ENTRY REF.</th><th>STOP</th><th>TARGET</th><th>R:R</th><th>QUOTE</th></tr></thead><tbody>{signals.map(signal => <tr key={signal.symbol}><td><b>{signal.symbol}</b><small className="subcell">{signal.label}</small></td><td className={signal.side === 'LONG' ? 'positive' : 'negative'}>{signal.side}</td><td>{signal.score}/100</td><td>{money(signal.entryReference)}</td><td>{money(signal.stopLossReference)}</td><td>{money(signal.targetReference)}</td><td>{signal.riskReward}</td><td>{signal.quoteQuality}</td></tr>)}</tbody></table></div>}
         <div className="market-subheading quote-heading"><b>Market quotes</b><span>{market?.provider || 'Waiting for Kotak session'}</span></div>
         {!market && <div className="empty-state compact-empty"><b>No market snapshot loaded</b><span>Connect Kotak Neo to load verified quotes. The instrument setup is managed in Advanced Settings.</span></div>}
-        {market && <><div className="meta-line">Last broker response: {dateTime(market.receivedAt)} · Source: {market.source}</div><div className="table-wrap"><table><thead><tr><th>INSTRUMENT</th><th>LTP</th><th>CHANGE</th><th>OPEN</th><th>HIGH</th><th>LOW</th><th>SOURCE TIME</th><th>QUALITY</th></tr></thead><tbody>{market.instruments.map(item => { const q=item.quote; return <tr key={item.symbol}><td><b>{item.name}</b><small className="subcell">{item.symbol}</small></td><td>{money(q?.ltp)}</td><td className={Number(q?.change)>=0?'positive':'negative'}>{money(q?.change)}</td><td>{money(q?.ohlc?.open)}</td><td>{money(q?.ohlc?.high)}</td><td>{money(q?.ohlc?.low)}</td><td>{dateTime(q?.sourceTimestamp)}</td><td><span className={q?.tradableForSignals?'status-open':'status-closed'}>{q?.dataQuality || 'NO QUOTE'}</span></td></tr>; })}</tbody></table></div></>}
+        {market && <><div className="meta-line">Last broker response: {dateTime(market.receivedAt)} · Source: {market.source} · Select a heading to sort</div><div className="table-wrap"><table><thead><tr><th><button className="sort-heading" onClick={()=>changeStockSort('symbol')}>INSTRUMENT {stockSort.key==='symbol'?(stockSort.direction==='asc'?'↑':'↓'):''}</button></th><th><button className="sort-heading" onClick={()=>changeStockSort('ltp')}>LTP {stockSort.key==='ltp'?(stockSort.direction==='asc'?'↑':'↓'):''}</button></th><th>CHANGE</th><th><button className="sort-heading" onClick={()=>changeStockSort('changePercent')}>CHANGE % {stockSort.key==='changePercent'?(stockSort.direction==='asc'?'↑':'↓'):''}</button></th><th>OPEN</th><th>HIGH</th><th>LOW</th><th><button className="sort-heading" onClick={()=>changeStockSort('volume')}>VOLUME {stockSort.key==='volume'?(stockSort.direction==='asc'?'↑':'↓'):''}</button></th><th>SOURCE TIME</th><th>QUALITY</th></tr></thead><tbody>{sortedInstruments.map(item => { const q=item.quote; return <tr key={item.symbol}><td><b>{item.name}</b><small className="subcell">{item.symbol}</small></td><td>{money(q?.ltp)}</td><td className={Number(q?.change)>=0?'positive':'negative'}>{money(q?.change)}</td><td className={Number(q?.changePercent)>=0?'positive':'negative'}>{q?.changePercent==null?'—':(q.changePercent>0?'+':'')+Number(q.changePercent).toFixed(2)+'%'}</td><td>{money(q?.ohlc?.open)}</td><td>{money(q?.ohlc?.high)}</td><td>{money(q?.ohlc?.low)}</td><td>{money(q?.volume)}</td><td>{dateTime(q?.sourceTimestamp)}</td><td><span className={q?.tradableForSignals?'status-open':'status-closed'}>{q?.dataQuality || 'NO QUOTE'}</span></td></tr>; })}</tbody></table></div></>}
       </section>
 
       <section className="lower-grid">
@@ -324,7 +383,19 @@ export default function App() {
           {!trades.length && <div className="empty-state compact-empty"><b>No paper trades yet</b><span>Start paper trading to populate positions. Live broker positions are not shown in this ledger.</span></div>}
           <p className="form-hint">Paper ledger P&amp;L is simulated and is not broker-reconciled.</p>
         </section>
-        <section className="panel performance-panel" id="performance"><div className="panel-heading"><div><span className="eyebrow">PERFORMANCE</span><h2>Performance overview</h2><p>Calculated from closed paper trades only</p></div></div>
+        <section className="panel performance-panel" id="performance"><div className="panel-heading"><div><span className="eyebrow">PERFORMANCE</span><h2>Performance overview</h2><p>Filter past and current paper-trading performance by date range.</p></div></div>
+                  <div className="analytics-toolbar"><div><b>Trading analytics</b><span>Closed-trade history plus mark-to-market for open paper positions.</span></div><select value={analyticsRange} onChange={e=>setAnalyticsRange(e.target.value)}><option value="TODAY">Today</option><option value="7D">Last 7 days</option><option value="30D">Last 30 days</option><option value="ALL">All history</option></select></div>
+          <div className="analytics-kpis">
+            <div><small>REALIZED P&amp;L</small><b className={analyticsRealized>=0?'positive':'negative'}>₹{money(analyticsRealized)}</b></div>
+            <div><small>OPEN P&amp;L (EST.)</small><b className={analyticsUnrealized>=0?'positive':'negative'}>₹{money(analyticsUnrealized)}</b></div>
+            <div><small>COMBINED P&amp;L</small><b className={analyticsRealized+analyticsUnrealized>=0?'positive':'negative'}>₹{money(analyticsRealized+analyticsUnrealized)}</b></div>
+            <div><small>WIN RATE</small><b>{analyticsWinRate==null?'—':analyticsWinRate+'%'}</b></div>
+            <div><small>PROFIT FACTOR</small><b>{analyticsProfitFactor}</b></div>
+            <div><small>MAX DRAWDOWN</small><b className="negative">₹{money(maxDrawdown)}</b></div>
+            <div><small>CLOSED TRADES</small><b>{analyticsClosed.length}</b></div>
+            <div><small>OPEN POSITIONS</small><b>{analyticsOpen.length}</b></div>
+          </div>
+          <div className="analytics-table-wrap"><table><thead><tr><th>DATE</th><th>SYMBOL</th><th>SIDE</th><th>ENTRY</th><th>EXIT</th><th>QTY</th><th>REALIZED P&amp;L</th><th>EXIT REASON</th></tr></thead><tbody>{analyticsClosed.slice().sort((a,b)=>Date.parse(b.closedAt||b.createdAt)-Date.parse(a.closedAt||a.createdAt)).map(t=><tr key={t.id}><td>{dateTime(t.closedAt||t.createdAt)}</td><td>{t.symbol}</td><td>{t.side}</td><td>₹{money(t.entry)}</td><td>₹{money(t.exit)}</td><td>{t.quantity}</td><td className={Number(t.pnl)>=0?'positive':'negative'}>₹{money(t.pnl)}</td><td>{t.exitReason||'MANUAL'}</td></tr>)}</tbody></table>{!analyticsClosed.length&&<div className="empty-state compact-empty">No closed trades in this date range yet.</div>}</div>
           <div className="win-ring" style={{'--win': (winRate ?? 0) + '%'}}><div><strong>{winRate === null ? '—' : winRate + '%'}</strong><small>Win rate</small></div></div>
           <div className="performance-metrics"><div><small>REALIZED P&amp;L</small><b className={pnl>=0?'positive':'negative'}>₹{money(pnl)}</b></div><div><small>CLOSED TRADES</small><b>{closedTrades.length}</b></div><div><small>WIN / LOSS</small><b>{winningTrades} / {closedTrades.length-winningTrades}</b></div></div>
         </section>
