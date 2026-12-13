@@ -65,9 +65,9 @@ async function marketGet(path) {
     headers: { Authorization: requiredEnv('KOTAK_NEO_API_TOKEN'), 'Content-Type': 'application/json' }
   });
 }
-export function chunkKotakQuoteInstruments(instruments, batchSize = 100) {
+export function chunkKotakQuoteInstruments(instruments, batchSize = 50) {
   if (!Array.isArray(instruments) || !instruments.length) throw new Error('Provide one or more exchange|instrument values.');
-  if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 100) throw new Error('Kotak quote batch size must be between 1 and 100.');
+  if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 50) throw new Error('Kotak quote batch size must be between 1 and 50.');
   const chunks = [];
   for (let index = 0; index < instruments.length; index += batchSize) chunks.push(instruments.slice(index, index + batchSize));
   return chunks;
