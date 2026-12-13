@@ -1,7 +1,17 @@
 import { calculateIndicators } from './indicators.js';
 
 // Deterministic technical ranking scaffold. This is not a predictive model.
-export function scoreInstrument(instrument = {}) {
+export const STRATEGY_KEYS = Object.freeze(['EMA', 'VWAP', 'RSI', 'MACD', 'ADX']);
+export const DEFAULT_STRATEGY_SETTINGS = Object.freeze({ EMA: true, VWAP: true, RSI: true, MACD: true, ADX: true });
+
+export function normalizeStrategySettings(value = {}) {
+  return Object.fromEntries(STRATEGY_KEYS.map(key => [key, typeof value[key] === 'boolean' ? value[key] : DEFAULT_STRATEGY_SETTINGS[key]]));
+}
+
+export function scoreInstrument(instrument = {}, strategySettings = DEFAULT_STRATEGY_SETTINGS) {
+  const enabled = normalizeStrategySettings(strategySettings);
+  const enabledCount = STRATEGY_KEYS.filter(key => enabled[key]).length;
+  if (!enabledCount) return { symbol: instrument.symbol || 'UNKNOWN', side: 'NEUTRAL', score: 0, label: 'ALL STRATEGIES DISABLED', reasons: [], indicators: null, executable: false, enabledStrategies: [] };
   const candles = Array.isArray(instrument.candles) ? instrument.candles : [];
   if (candles.length < 50) {
     return { symbol: instrument.symbol || 'UNKNOWN', side: 'NEUTRAL', score: 0, label: 'INSUFFICIENT DATA', reasons: [], indicators: null, executable: false, disclaimer: 'At least 50 validated historical candles are required. No fallback prices are used.' };
@@ -15,29 +25,32 @@ export function scoreInstrument(instrument = {}) {
   const reasons = { LONG: [], SHORT: [] };
   const add = (side, points, reason) => { votes[side] += points; reasons[side].push(reason); };
 
-  if (indicators.ema[20] != null && indicators.ema[50] != null) {
+  if (enabled.EMA && indicators.ema[20] != null && indicators.ema[50] != null) {
     if (indicators.ema[20] > indicators.ema[50] && price > indicators.ema[20]) add('LONG', 25, 'Price above EMA 20/50 structure');
     if (indicators.ema[20] < indicators.ema[50] && price < indicators.ema[20]) add('SHORT', 25, 'Price below EMA 20/50 structure');
   }
-  if (indicators.vwap != null) {
+  if (enabled.VWAP && indicators.vwap != null) {
     if (price > indicators.vwap) add('LONG', 20, 'Price above VWAP');
     if (price < indicators.vwap) add('SHORT', 20, 'Price below VWAP');
   }
-  if (indicators.rsi14 != null) {
+  if (enabled.RSI && indicators.rsi14 != null) {
     if (indicators.rsi14 >= 52 && indicators.rsi14 <= 68) add('LONG', 20, 'RSI bullish momentum');
     if (indicators.rsi14 <= 48 && indicators.rsi14 >= 32) add('SHORT', 20, 'RSI bearish momentum');
   }
-  if (indicators.macd.histogram != null) {
+  if (enabled.MACD && indicators.macd.histogram != null) {
     if (indicators.macd.histogram > 0) add('LONG', 20, 'MACD histogram positive');
     if (indicators.macd.histogram < 0) add('SHORT', 20, 'MACD histogram negative');
   }
-  if (indicators.adx14 != null && indicators.adx14 >= 20) {
+  if (enabled.ADX && indicators.adx14 != null && indicators.adx14 >= 20) {
     if (indicators.plusDI14 > indicators.minusDI14) add('LONG', 15, 'ADX trend strength with +DI leading');
     if (indicators.minusDI14 > indicators.plusDI14) add('SHORT', 15, 'ADX trend strength with -DI leading');
   }
 
   const side = votes.LONG === votes.SHORT ? 'NEUTRAL' : votes.LONG > votes.SHORT ? 'LONG' : 'SHORT';
-  const score = side === 'NEUTRAL' ? Math.max(votes.LONG, votes.SHORT) : votes[side];
+  const weights = { EMA: 25, VWAP: 20, RSI: 20, MACD: 20, ADX: 15 };
+  const maxActivePoints = STRATEGY_KEYS.reduce((sum, key) => sum + (enabled[key] ? weights[key] : 0), 0);
+  const rawScore = side === 'NEUTRAL' ? Math.max(votes.LONG, votes.SHORT) : votes[side];
+  const score = Math.round(rawScore / maxActivePoints * 100);
   const atr = Number(indicators.atr14);
   if (!Number.isFinite(atr) || atr <= 0) {
     return { symbol: instrument.symbol, side: 'NEUTRAL', score: 0, label: 'INVALID VOLATILITY DATA', reasons: [], indicators: null, executable: false };
@@ -47,14 +60,15 @@ export function scoreInstrument(instrument = {}) {
   const target = side === 'LONG' ? entry + atr * 2 : entry - atr * 2;
   return {
     symbol: instrument.symbol, sector: instrument.sector, side, score,
-    label: score >= 80 ? 'STRONG SETUP' : score >= 65 ? 'WATCH' : 'NO TRADE',
+    label: enabledCount < 3 ? 'NEED 3 ACTIVE STRATEGIES' : score >= 80 ? 'STRONG SETUP' : score >= 65 ? 'WATCH' : 'NO TRADE',
     entryReference: Number(entry.toFixed(2)),
     stopLossReference: Number(stopLoss.toFixed(2)),
     targetReference: Number(target.toFixed(2)),
     riskReward: Number((2 / 1.2).toFixed(2)),
     reasons: side === 'NEUTRAL' ? [] : reasons[side],
     indicators: { rsi14: indicators.rsi14, adx14: indicators.adx14, vwap: indicators.vwap },
-    executable: side !== 'NEUTRAL' && score >= 80,
+    executable: enabledCount >= 3 && side !== 'NEUTRAL' && score >= 80,
+    enabledStrategies: STRATEGY_KEYS.filter(key => enabled[key]),
     disclaimer: 'Rule-based technical ranking only. A score is not a probability or executable instruction. Validate live quote, candle close, liquidity, market regime and risk limits.'
   };
 }
