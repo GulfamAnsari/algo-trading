@@ -3,7 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import { calculateIndicators } from './indicators.js';
 import { readJson, writeJson } from './storage.js';
-import { validatePaperOrder } from './risk.js';
+import { validatePaperOrder, DEFAULT_RISK_SETTINGS } from './risk.js';
 import { scoreInstrument, STRATEGY_KEYS, DEFAULT_STRATEGY_SETTINGS, normalizeStrategySettings } from './strategy.js';
 import { kotakStatus, loginKotakNeo, getKotakQuotes, getKotakHistorical, getKotakInstrumentMaster, placeKotakOrder, placeKotakStopMarketOrder, getKotakOrderBook, getKotakTradeBook, cancelKotakOrder } from './kotakNeo.js';
 import { getConfiguredInstruments, normalizeKotakQuote, extractKotakQuoteRows } from './market.js';
@@ -195,7 +195,7 @@ async function executeGeneratedLiveSignals() {
     const stopLoss = Number((entry - direction * stopDistance).toFixed(2));
     const target = Number((entry + direction * stopDistance * 1.5).toFixed(2));
     const risk = validatePaperOrder({ symbol: signal.symbol, side, entry, stopLoss, target }, settings, liveTrades, openPositions);
-    if (!risk.valid) continue;
+    if (!risk.valid) { rejections.push(`${signal.symbol}: ${risk.errors.join(' ')}`); continue; }
     const maxNotional = Number(process.env.KOTAK_NEO_MAX_ORDER_VALUE || 25000);
     if (risk.estimatedExposure > maxNotional) continue;
     const tick = 0.05;
@@ -326,7 +326,8 @@ app.get('/api/signals', async (_req, res, next) => {
       }));
       output.push(...results);
     }
-    const candidates = output.filter(signal => signal.executable && signal.score >= 80);
+    const tradingSettings = { ...DEFAULT_RISK_SETTINGS, ...(await readJson('settings.json', {})) };
+    const candidates = output.filter(signal => signal.executable && signal.score >= Number(tradingSettings.minSignalScore) && (signal.side === 'LONG' ? tradingSettings.allowLong !== false : tradingSettings.allowShort !== false) && (signal.volumeRatio == null || signal.volumeRatio >= Number(tradingSettings.minVolumeMultiplier)));
     let quotes = [];
     try {
       const response = await getKotakQuotes(instruments.map(item => item.neoSymbol), 'all');
@@ -343,7 +344,7 @@ app.get('/api/signals', async (_req, res, next) => {
       const entry = quote.ltp;
       return { ...signal, side: signal.side, orderSide: direction > 0 ? 'BUY' : 'SELL', entryReference: entry, stopLossReference: Number((entry - direction * atrDistance).toFixed(2)), targetReference: Number((entry + direction * atrDistance * 1.6667).toFixed(2)), quoteTimestamp: quote.sourceTimestamp, quoteQuality: quote.dataQuality, executable: true };
     });
-    res.json({ provider: 'KOTAK_NEO', universe: requestedUniverse, timeframe: '5min', generatedAt: new Date().toISOString(), count: signals.length, signals: signals.sort((a,b) => b.score-a.score), rejected: output.filter(item => !item.executable), failures });
+    res.json({ provider: 'KOTAK_NEO', universe: requestedUniverse, timeframe: '5min', generatedAt: new Date().toISOString(), count: signals.length, signals: signals.sort((a,b) => b.score-a.score), rejected: output.filter(item => !item.executable || item.score < Number(tradingSettings.minSignalScore) || (item.side === 'LONG' ? tradingSettings.allowLong === false : tradingSettings.allowShort === false) || (item.volumeRatio != null && item.volumeRatio < Number(tradingSettings.minVolumeMultiplier))), failures });
   } catch (e) { next(e); }
 });
 app.post('/api/trading/universes/refresh', async (_req, res, next) => {
@@ -358,6 +359,8 @@ app.get('/api/trading/config', async (_req, res, next) => {
     const instruments = getConfiguredInstruments();
     const session = await readJson('trading-session.json', { running: false, mode: 'PAPER', universe: 'NIFTY50', stopLossPct: 1 });
     const strategySettings = normalizeStrategySettings(await readJson('strategy-settings.json', DEFAULT_STRATEGY_SETTINGS));
+    const runnerStatus = await readJson('runner-status.json', { reason: 'Runner has not completed a scan yet.' });
+    const tradingSettings = { ...DEFAULT_RISK_SETTINGS, ...(await readJson('settings.json', {})) };
     const counts = {
       NIFTY50: instruments.filter(item => item.universes.includes('NIFTY50')).length,
       NIFTY100: instruments.filter(item => item.universes.includes('NIFTY100')).length,
@@ -367,7 +370,7 @@ app.get('/api/trading/config', async (_req, res, next) => {
       { id: 'NIFTY50', label: 'NIFTY 50', count: counts.NIFTY50, available: counts.NIFTY50 > 0 },
       { id: 'NIFTY100', label: 'NIFTY 100', count: counts.NIFTY100, available: counts.NIFTY100 > 0 },
       { id: 'CUSTOM', label: 'Custom watchlist', count: counts.CUSTOM, available: counts.CUSTOM > 0 }
-    ], live: liveTradingStatus(), autoExecutionConfigured: process.env.KOTAK_NEO_AUTO_EXECUTION === 'true', strategySettings, strategyOptions: STRATEGY_KEYS });
+    ], live: liveTradingStatus(), autoExecutionConfigured: process.env.KOTAK_NEO_AUTO_EXECUTION === 'true', strategySettings, strategyOptions: STRATEGY_KEYS, runnerStatus, tradingSettings });
   } catch (e) { next(e); }
 });
 
@@ -414,12 +417,20 @@ app.post('/api/trading/session/stop', async (_req, res, next) => {
   } catch (e) { next(e); }
 });
 
-app.get('/api/settings', async (_req, res, next) => { try { res.json(await readJson('settings.json', {})); } catch (e) { next(e); } });
+app.get('/api/settings', async (_req, res, next) => { try { res.json({ ...DEFAULT_RISK_SETTINGS, ...(await readJson('settings.json', {})) }); } catch (e) { next(e); } });
 app.put('/api/settings', async (req, res, next) => {
   try {
-    const current = await readJson('settings.json', {});
+    const current = { ...DEFAULT_RISK_SETTINGS, ...(await readJson('settings.json', {})) };
     const { liveTradingEnabled, mode, ...safeUpdates } = req.body || {};
+    const allowed = Object.keys(DEFAULT_RISK_SETTINGS);
+    for (const [key, value] of Object.entries(safeUpdates)) {
+      if (!allowed.includes(key)) return res.status(400).json({ error: `Unknown trading parameter: ${key}.` });
+      if (['allowLong', 'allowShort'].includes(key)) { if (typeof value !== 'boolean') return res.status(400).json({ error: `${key} must be boolean.` }); }
+      else if (!Number.isFinite(Number(value))) return res.status(400).json({ error: `${key} must be numeric.` });
+    }
     const nextSettings = { ...current, ...safeUpdates, liveTradingEnabled: false, mode: 'paper' };
+    const bounds = { capital: [1000, 100000000], riskPerTradePct: [0.1, 2], maxDailyLossPct: [0.1, 10], maxTradesPerDay: [1, 20], maxConcurrentPositions: [1, 10], minimumRiskReward: [1, 5], minSignalScore: [50, 100], minVolumeMultiplier: [0, 10], targetRiskReward: [1, 5], cooldownMinutes: [0, 240] };
+    for (const [key, [min, max]] of Object.entries(bounds)) { const value = Number(nextSettings[key]); if (!Number.isFinite(value) || value < min || value > max) return res.status(400).json({ error: `${key} must be between ${min} and ${max}.` }); nextSettings[key] = value; }
     res.json(await writeJson('settings.json', nextSettings));
   } catch (e) { next(e); }
 });
@@ -524,22 +535,31 @@ async function executePaperSignalCycle(session) {
   const response = await fetch(`http://127.0.0.1:${PORT}/api/signals?universe=${encodeURIComponent(session.universe)}`);
   if (!response.ok) throw new Error(`Signal scan failed with HTTP ${response.status}.`);
   const payload = await response.json();
-  const candidates = (payload.signals || []).filter(item => item.executable && item.score >= 80).sort((a, b) => b.score - a.score);
+  const candidates = (payload.signals || []).filter(item => item.executable).sort((a, b) => b.score - a.score);
+  const rejections = [];
+  if (!candidates.length) {
+    const topRejected = (payload.rejected || []).slice(0, 5).map(item => `${item.symbol}: ${item.label || 'below signal requirements'}${item.score != null ? ` (score ${item.score})` : ''}`);
+    return { created: null, candidates: 0, reason: topRejected.length ? `No qualifying signals. ${topRejected.join('; ')}` : (payload.failures?.length ? `Market data failures: ${payload.failures.slice(0, 3).map(item => `${item.symbol}: ${item.error}`).join('; ')}` : 'No signals passed the technical, volume and quote filters.'), generatedAt: payload.generatedAt };
+  }
   const [settings, trades, orders] = await Promise.all([
-    readJson('settings.json', {}), readJson('trades.json', []), readJson('orders.json', [])
+    readJson('settings.json', DEFAULT_RISK_SETTINGS), readJson('trades.json', []), readJson('orders.json', [])
   ]);
   const openTrades = trades.filter(item => item.status === 'OPEN');
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   const todayTrades = trades.filter(item => item.createdAt && new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(item.createdAt)) === today);
-  if (todayTrades.length >= 3 || openTrades.length >= 2) return { skipped: true, reason: 'Daily trade or concurrent-position limit reached.' };
+  if (todayTrades.length >= Number(settings.maxTradesPerDay) || openTrades.length >= Number(settings.maxConcurrentPositions)) return { skipped: true, reason: `Risk limit reached: ${todayTrades.length}/${settings.maxTradesPerDay} daily trades, ${openTrades.length}/${settings.maxConcurrentPositions} open positions.` };
   let created = null;
   for (const signal of candidates) {
-    if (openTrades.some(item => item.symbol === signal.symbol) || todayTrades.some(item => item.symbol === signal.symbol)) continue;
+    if (openTrades.some(item => item.symbol === signal.symbol)) { rejections.push(`${signal.symbol}: already has an open position.`); continue; }
+    if (todayTrades.some(item => item.symbol === signal.symbol)) { rejections.push(`${signal.symbol}: already traded today.`); continue; }
+    const cooldownMs = Number(settings.cooldownMinutes || 0) * 60000;
+    const recentTrade = trades.find(item => item.symbol === signal.symbol && Date.now() - Date.parse(item.createdAt || 0) < cooldownMs);
+    if (recentTrade) { rejections.push(`${signal.symbol}: cooldown active for ${settings.cooldownMinutes} minutes.`); continue; }
     const entry = Number(signal.entryReference);
     const direction = signal.orderSide === 'BUY' ? 1 : -1;
     const distance = entry * Number(session.stopLossPct) / 100;
     const stopLoss = Number((entry - direction * distance).toFixed(2));
-    const target = Number((entry + direction * distance * 1.5).toFixed(2));
+    const target = Number((entry + direction * distance * Number(settings.targetRiskReward || settings.minimumRiskReward || 1.5)).toFixed(2));
     const risk = validatePaperOrder({ symbol: signal.symbol, side: signal.orderSide, entry, stopLoss, target }, settings, trades, openTrades);
     if (!risk.valid) continue;
     const now = new Date().toISOString();
@@ -550,10 +570,13 @@ async function executePaperSignalCycle(session) {
     await writeJson('orders.json', orders);
     break;
   }
-  return { created, candidates: candidates.length, generatedAt: payload.generatedAt };
+  return { created, candidates: candidates.length, generatedAt: payload.generatedAt, reason: created ? `Paper order simulated and filled for ${created.symbol}.` : (rejections[0] || 'No candidate passed final risk checks.'), rejections };
 }
 
+let runnerBusy = false;
 setInterval(async () => {
+  if (runnerBusy) return;
+  runnerBusy = true;
   try {
     const session = await readJson('trading-session.json', { running: false });
     // Reconcile live fills every minute, independently of the five-minute signal scan cadence.
@@ -568,12 +591,15 @@ setInterval(async () => {
     if (session.mode === 'PAPER') {
       const result = await executePaperSignalCycle(session);
       await fetch(`http://127.0.0.1:${PORT}/api/paper/monitor`, { method: 'POST' });
+      await writeJson('runner-status.json', { checkedAt: new Date().toISOString(), mode: 'PAPER', ...result, monitor: 'checked' });
       if (result.created) console.log('[paper-auto] opened', result.created.symbol, result.created.side);
+      else console.log('[paper-auto] no order:', result.reason);
     } else if (session.mode === 'LIVE' && liveTradingStatus().armed) {
       const result = await executeGeneratedLiveSignals();
       if (result.submitted?.length) console.log('[live-auto] submitted', result.submitted.map(item => item.brokerOrderId));
     }
-  } catch (error) { console.error('[strategy-runner] cycle blocked:', error.message); }
+  } catch (error) { console.error('[strategy-runner] cycle blocked:', error.message); try { await writeJson('runner-status.json', { checkedAt: new Date().toISOString(), error: error.message, reason: `Cycle failed: ${error.message}` }); } catch {} }
+  finally { runnerBusy = false; }
 }, 60 * 1000);
 
 app.listen(PORT, HOST, () => console.log(`API listening on http://${HOST}:${PORT}`));
