@@ -46,7 +46,7 @@ export function validatePaperOrder(order = {}, settings = {}, trades = [], openT
   const todayTrades = trades.filter(t => t.createdAt && indiaDateKey(new Date(t.createdAt)) === today);
   if (todayTrades.length >= Number(config.maxTradesPerDay)) errors.push('Daily trade limit reached.');
   if (openTrades.length >= Number(config.maxConcurrentPositions)) errors.push('Maximum concurrent positions reached.');
-  const realizedLoss = todayTrades.reduce((sum, t) => sum + Math.min(0, Number(t.pnl || 0)), 0);
+  const realizedLoss = todayTrades.reduce((sum, t) => sum + Math.min(0, Number(t.pnl || 0)), 0) + todayTrades.filter(t => t.status === 'OPEN').reduce((sum, t) => sum + Math.min(0, Number(t.unrealizedPnl || 0)), 0);
   const dailyLossLimit = Number(config.capital) * Number(config.maxDailyLossPct) / 100;
   if (Math.abs(realizedLoss) >= dailyLossLimit) errors.push('Daily loss limit reached.');
   const recentClosedToday = todayTrades.filter(t => t.status === 'CLOSED').sort((a, b) => Date.parse(b.closedAt || b.createdAt) - Date.parse(a.closedAt || a.createdAt));
