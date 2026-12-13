@@ -298,6 +298,7 @@ app.get('/api/signals', async (_req, res, next) => {
     const fromDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(from);
     const output = [];
     const failures = [];
+    const strategySettings = normalizeStrategySettings(await readJson('strategy-settings.json', DEFAULT_STRATEGY_SETTINGS));
     for (let offset = 0; offset < instruments.length; offset += 5) {
       const batch = instruments.slice(offset, offset + 5);
       const results = await Promise.all(batch.map(async instrument => {
@@ -316,7 +317,6 @@ app.get('/api/signals', async (_req, res, next) => {
           }).filter(Boolean).sort((a, b) => a.epoch - b.epoch);
           const uniqueCandles = candles.filter((candle, index) => index === 0 || candle.epoch !== candles[index - 1].epoch).map(({ epoch, ...candle }) => candle);
           if (uniqueCandles.length < 50) return { symbol: instrument.symbol, side: 'NEUTRAL', score: 0, executable: false, label: 'INSUFFICIENT VALIDATED CANDLES', candleCount: uniqueCandles.length, reasons: [] };
-          const strategySettings = normalizeStrategySettings(await readJson('strategy-settings.json', DEFAULT_STRATEGY_SETTINGS));
           const scored = scoreInstrument({ ...instrument, candles: uniqueCandles }, strategySettings);
           return { ...scored, candleCount: uniqueCandles.length, timeframe: '5min', dataSource: 'KOTAK_NEO_HISTORICAL' };
         } catch (error) {
