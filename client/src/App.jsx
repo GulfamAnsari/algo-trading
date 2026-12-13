@@ -34,6 +34,7 @@ export default function App() {
   const [liveConfirmation, setLiveConfirmation] = useState('');
   const [strategyBusy, setStrategyBusy] = useState(false);
   const [strategyMessage, setStrategyMessage] = useState('');
+  const [strategyToggleBusy, setStrategyToggleBusy] = useState('');
   const lastSignalFetchRef = useRef(0);
   const [universeBusy, setUniverseBusy] = useState(false);
   const [chartSymbol, setChartSymbol] = useState('');
@@ -135,6 +136,24 @@ export default function App() {
       setStrategyMessage(result.message);
     } catch (e) { setStrategyMessage(e.message); }
     finally { setStrategyBusy(false); }
+  };
+
+  const toggleStrategy = async (key, enabled) => {
+    setStrategyToggleBusy(key);
+    setStrategyMessage('');
+    try {
+      const result = await api.updateStrategies({ [key]: enabled });
+      setTradingConfig(current => ({ ...current, strategySettings: result.strategySettings }));
+      lastSignalFetchRef.current = 0;
+      if (status?.authenticated) {
+        const signalData = await api.signals(selectedUniverse || undefined);
+        setSignals(signalData.signals || []);
+        setSignalUpdatedAt(signalData.generatedAt || new Date().toISOString());
+        lastSignalFetchRef.current = Date.now();
+      }
+      setStrategyMessage(result.message);
+    } catch (e) { setStrategyMessage(e.message); }
+    finally { setStrategyToggleBusy(''); }
   };
 
   const refreshMaster = async () => {
@@ -273,6 +292,23 @@ export default function App() {
       </section>
       <section className="panel market-panel" id="market-monitor">
         <div className="panel-heading"><div><h2>Market monitor</h2><p>Fresh Kotak quotes and rule-based technical candidates for the selected universe.</p></div><span className="tag green">{valid.length} FRESH QUOTES</span></div>
+        <div className="strategy-toggle-header"><div><b>Technical strategies</b><span>Switch each signal input on or off independently.</span></div><span className="tag">{Object.values(tradingConfig?.strategySettings || { EMA:true, VWAP:true, RSI:true, MACD:true, ADX:true }).filter(Boolean).length} / 5 ACTIVE</span></div>
+        <div className="strategy-toggle-grid">
+          {[
+            ['EMA','EMA trend','Trend direction using EMA 20 / 50'],
+            ['VWAP','VWAP','Price relative to volume-weighted average'],
+            ['RSI','RSI momentum','Momentum confirmation'],
+            ['MACD','MACD','Momentum and trend confirmation'],
+            ['ADX','ADX + DI','Trend strength and directional bias']
+          ].map(([key,label,description]) => {
+            const enabled = tradingConfig?.strategySettings?.[key] !== false;
+            return <div className="strategy-toggle-card" key={key}>
+              <div><b>{label}</b><small>{description}</small></div>
+              <button type="button" role="switch" aria-checked={enabled} aria-label={'Toggle '+label} className={'strategy-switch '+(enabled?'on':'')} onClick={() => toggleStrategy(key,!enabled)} disabled={strategyToggleBusy === key}><span/></button>
+            </div>;
+          })}
+        </div>
+        <p className="strategy-toggle-note">At least 3 strategies must be enabled for a signal to qualify for automated entries. Changes apply to the next scan; existing positions are not closed.</p>
         <div className="market-subheading"><b>Technical signals</b><span>{signals.length} candidates {signalUpdatedAt ? '· Updated ' + dateTime(signalUpdatedAt) : ''}</span></div>
         {signals.length === 0 && <div className="empty-state compact-empty"><b>No qualified signals yet</b><span>Signals need sufficient candle history, technical agreement and a fresh broker quote.</span></div>}
         {signals.length > 0 && <div className="table-wrap"><table><thead><tr><th>SYMBOL</th><th>DIRECTION</th><th>SCORE</th><th>ENTRY REF.</th><th>STOP</th><th>TARGET</th><th>R:R</th><th>QUOTE</th></tr></thead><tbody>{signals.map(signal => <tr key={signal.symbol}><td><b>{signal.symbol}</b><small className="subcell">{signal.label}</small></td><td className={signal.side === 'LONG' ? 'positive' : 'negative'}>{signal.side}</td><td>{signal.score}/100</td><td>{money(signal.entryReference)}</td><td>{money(signal.stopLossReference)}</td><td>{money(signal.targetReference)}</td><td>{signal.riskReward}</td><td>{signal.quoteQuality}</td></tr>)}</tbody></table></div>}
