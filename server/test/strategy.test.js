@@ -22,3 +22,18 @@ test('creates a high-score long candidate from a sustained, valid uptrend', () =
   assert.ok(result.stopLossReference < result.entryReference);
   assert.ok(result.targetReference > result.entryReference);
 });
+
+
+test('strategy switches independently affect scoring and require at least three enabled inputs for automation', () => {
+  const candles = Array.from({ length: 80 }, (_, i) => {
+    const close = 100 + i * 0.35 + Math.sin(i / 3) * 0.12;
+    return { time: new Date(Date.UTC(2026, 0, 1, 9, i * 5)).toISOString(), open: close - 0.08, high: close + 0.25, low: close - 0.2, close, volume: 5000 + i * 20 };
+  });
+  const oneStrategy = scoreInstrument({ symbol: 'TEST', candles }, { EMA: true, VWAP: false, RSI: false, MACD: false, ADX: false });
+  assert.equal(oneStrategy.enabledStrategies.length, 1);
+  assert.equal(oneStrategy.executable, false);
+  assert.equal(oneStrategy.label, 'NEED 3 ACTIVE STRATEGIES');
+  const disabledAll = scoreInstrument({ symbol: 'TEST', candles }, { EMA: false, VWAP: false, RSI: false, MACD: false, ADX: false });
+  assert.equal(disabledAll.label, 'ALL STRATEGIES DISABLED');
+  assert.equal(disabledAll.executable, false);
+});
