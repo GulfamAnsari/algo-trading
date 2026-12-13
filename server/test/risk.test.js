@@ -33,3 +33,19 @@ test('supports custom position sizing and loss limits', () => {
   assert.equal(result.riskBudget, 500);
   assert.equal(result.quantity, 250);
 });
+
+
+test('pauses after the configured number of consecutive daily losses', () => {
+  const today = new Date().toISOString();
+  const trades = [
+    { symbol: 'A', status: 'CLOSED', pnl: -100, createdAt: today, closedAt: today },
+    { symbol: 'B', status: 'CLOSED', pnl: -50, createdAt: today, closedAt: today }
+  ];
+  const result = validatePaperOrder(
+    { symbol: 'C', side: 'BUY', entry: 100, stopLoss: 98, target: 104 },
+    { maxConsecutiveLosses: 2 },
+    trades,
+    []
+  );
+  assert.ok(result.errors.some(error => error.includes('2 consecutive losing trades')));
+});
