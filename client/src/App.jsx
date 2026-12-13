@@ -195,18 +195,22 @@ export default function App() {
 
   return <div className="app-shell">
     <aside className="sidebar">
-      <div className="brand"><div className="brand-mark">⌁</div><div><b>KOTAK<span> EDGE</span></b><small>INTRADAY TRADING</small></div></div>
-      <div className="workspace-label">WORKSPACE</div>
+      <div className="brand"><div className="brand-mark stockmunch-mark">↗</div><div><b>Stock<span>Munch</span></b><small>ALGO TRADING</small></div></div>
+      <div className="workspace-label">TRADING WORKSPACE</div>
       <nav>
-        <a className="nav-item active" href="#automated-trading">◈ &nbsp; Trading control</a>
-        <a className="nav-item" href="#market-monitor">▦ &nbsp; Market monitor</a>
-        <a className="nav-item" href="#positions">▤ &nbsp; Positions & history</a>
-        <a className="nav-item" href="#advanced-settings">⚙ &nbsp; Advanced settings</a>
+        <a className="nav-item active" href="#automated-trading"><span>▦</span> Dashboard</a>
+        <a className="nav-item" href="#automated-trading"><span>⚙</span> Trading setup</a>
+        <a className="nav-item" href="#market-monitor"><span>◉</span> Strategy & signals</a>
+        <a className="nav-item" href="#positions"><span>▤</span> Positions & orders</a>
+        <a className="nav-item" href="#positions"><span>◷</span> Trade history</a>
+        <a className="nav-item" href="#performance"><span>▥</span> Analytics</a>
+        <a className="nav-item" href="#advanced-settings"><span>⚙</span> Settings</a>
       </nav>
-      <div className="sidebar-bottom"><div className="risk-mini"><div className="risk-mini-head">◉ Data integrity <span>STRICT</span></div><p>Stale or unverified quotes are blocked from signal use.</p></div></div>
+      <div className="sidebar-bottom"><div className="risk-mini"><div className="risk-mini-head">◉ Market feed <span>LIVE</span></div><p>Stale or unverified quotes are blocked from signal use.</p></div><div className="profile"><div className="avatar">SM</div><div><b>StockMunch</b><small>Trading workspace</small></div></div></div>
     </aside>
     <main className="main">
-      <header className="topbar"><div><span className="eyebrow">INDIA · KOTAK NEO</span><h1>Intraday trading dashboard</h1></div><div className="top-actions"><div className="feed-status"><i/> KOTAK NEO {status?.authenticated ? 'CONNECTED' : 'DISCONNECTED'}</div><button className="icon-btn" onClick={refresh} disabled={loading}>{loading ? '…' : '↻'}</button><div className="date-label">{tradingConfig?.session?.running ? tradingConfig.session.mode + ' ACTIVE' : 'ENGINE STOPPED'}</div></div></header>
+      <header className="topbar"><div className="topbar-context"><span className="top-select"><i className="market-pulse"/> {status?.authenticated ? 'Live market' : 'Market offline'} <b>⌄</b></span><span className="top-select">🇮🇳 NSE <b>⌄</b></span><span className="top-select">▥ {selectedUniverse || 'Choose universe'} <b>⌄</b></span></div><div className="top-actions"><div className="feed-status"><i/> {status?.authenticated ? 'KOTAK NEO CONNECTED' : 'KOTAK NEO DISCONNECTED'}</div><button className="icon-btn" onClick={refresh} disabled={loading}>{loading ? '…' : '↻'}</button><div className="avatar top-avatar">SM</div></div></header>
+      <div className="welcome-row"><div className="welcome-icon">↗</div><div><h1>Welcome back, Trader!</h1><p>{tradingConfig?.session?.running ? 'Your algo trading is active. Monitor live signals and track performance.' : 'Your trading workspace is ready. Connect Kotak Neo and start with paper trading.'}</p></div><div className="welcome-status"><i/>{tradingConfig?.session?.running ? 'Trading active' : 'Trading stopped'}<small>{tradingConfig?.session?.running ? 'Since ' + dateTime(tradingConfig.session.startedAt) : 'Awaiting start'}</small></div></div>
       {error && <div className="alert error">{error}<button onClick={() => setError('')}>Dismiss</button></div>}
       {!status?.authenticated && <section className="panel auth-panel">
         <div className="panel-heading"><div><h2>Connect your Kotak Neo account</h2><p>Authenticate once to enable market data and strategy controls. Your credentials are sent only to your backend.</p></div><span className="tag">CONNECTION REQUIRED</span></div>
@@ -217,14 +221,15 @@ export default function App() {
         <p className="form-hint">Never share your TOTP, MPIN, API token or session token. Re-authentication is required after a server restart.</p>
       </section>}
       <section className="stats-grid dashboard-stats hero-stats">
-        <Stat label="BROKER CONNECTION" value={status?.authenticated ? 'CONNECTED' : 'OFFLINE'} detail={status?.authenticatedAt ? 'Session · ' + dateTime(status.authenticatedAt) : 'Connect Kotak Neo'} />
-        <Stat label="REALIZED PAPER P&L" value={'₹' + money(pnl)} detail={closedTrades.length + ' closed paper trades'} />
-        <Stat label="OPEN PAPER POSITIONS" value={openTrades.length} detail="Simulated positions only" />
-        <Stat label="WIN RATE" value={winRate === null ? '—' : winRate + '%'} detail={closedTrades.length + ' closed trades · ' + valid.length + ' fresh quotes'} />
+        <Stat label="REALIZED PAPER P&L" value={'₹' + money(pnl)} detail={closedTrades.length + ' closed trades'} />
+        <Stat label="TODAY’S PAPER P&L" value={'₹' + money(closedTrades.filter(t => new Date(t.closedAt || t.updatedAt || t.createdAt || 0).toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'}) === new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'})).reduce((sum,t)=>sum+Number(t.pnl||0),0))} detail="Closed today · paper ledger" />
+        <Stat label="ACTIVE POSITIONS" value={openTrades.length} detail="Open paper positions" />
+        <Stat label="WIN RATE" value={winRate === null ? '—' : winRate + '%'} detail={closedTrades.length + ' closed paper trades'} />
+        <Stat label="VERIFIED QUOTES" value={valid.length} detail={valid.length + ' fresh · ' + invalid.length + ' rejected'} />
       </section>
 
       <section className="panel strategy-panel primary-workflow" id="automated-trading">
-        <div className="panel-heading"><div><span className="eyebrow">AUTOMATED STRATEGY</span><h2>Trading control center</h2><p>Choose the market universe, configure your stop-loss and start the strategy. Paper mode never sends broker orders.</p></div><div className="strategy-heading-actions"><span className={tradingConfig?.session?.running ? 'tag green' : 'tag'}>{tradingConfig?.session?.running ? 'STRATEGY RUNNING' : 'READY TO START'}</span></div></div>
+        <div className="panel-heading"><div><span className="eyebrow">TRADING CONTROL</span><h2>Trading control center</h2><p>Choose the market universe, configure your stop-loss and start the strategy. Paper mode never sends broker orders.</p></div><div className="strategy-heading-actions"><span className={tradingConfig?.session?.running ? 'tag green' : 'tag'}>{tradingConfig?.session?.running ? 'STRATEGY RUNNING' : 'READY TO START'}</span></div></div>
         <div className="strategy-controls">
           <div className="strategy-field"><label>Execution mode</label><div className="mode-switch">
             <button type="button" className={tradingMode === 'PAPER' ? 'mode-option selected paper' : 'mode-option'} onClick={() => setTradingMode('PAPER')} disabled={!!tradingConfig?.session?.running}>Paper trading</button>
@@ -278,12 +283,12 @@ export default function App() {
 
       <section className="lower-grid">
         <section className="panel positions-panel" id="positions">
-          <div className="panel-heading"><div><span className="eyebrow">PAPER LEDGER</span><h2>Open positions & trade history</h2><p>{openTrades.length} open paper positions · {trades.length} total paper trades</p></div><span className="tag green">SIMULATED</span></div>
-          <div className="table-wrap"><table><thead><tr><th>SYMBOL</th><th>SIDE</th><th>ENTRY</th><th>QTY</th><th>STATUS</th><th>P&amp;L</th></tr></thead><tbody>{trades.slice(0,12).map(t=><tr key={t.id}><td><b>{t.symbol}</b></td><td>{t.side}</td><td>₹{money(t.entry)}</td><td>{t.quantity}</td><td>{t.status}</td><td className={Number(t.pnl)>=0?'positive':'negative'}>{t.pnl == null ? '—' : '₹'+money(t.pnl)}</td></tr>)}</tbody></table></div>
+          <div className="panel-heading"><div><span className="eyebrow">PAPER LEDGER</span><h2>Open positions</h2><p>{openTrades.length} open paper positions · {trades.length} total trades</p></div><span className="tag green">SIMULATED</span></div>
+          <div className="table-wrap"><table><thead><tr><th>SYMBOL</th><th>SIDE</th><th>ENTRY</th><th>QTY</th><th>STOP</th><th>TARGET</th><th>P&amp;L</th></tr></thead><tbody>{openTrades.slice(0,12).map(t=><tr key={t.id}><td><b>{t.symbol}</b></td><td>{t.side}</td><td>₹{money(t.entry)}</td><td>{t.quantity}</td><td>₹{money(t.stopLoss)}</td><td>₹{money(t.target)}</td><td className={Number(t.pnl)>=0?'positive':'negative'}>{t.pnl == null ? '—' : '₹'+money(t.pnl)}</td></tr>)}</tbody></table></div>
           {!trades.length && <div className="empty-state compact-empty"><b>No paper trades yet</b><span>Start paper trading to populate positions. Live broker positions are not shown in this ledger.</span></div>}
           <p className="form-hint">Paper ledger P&amp;L is simulated and is not broker-reconciled.</p>
         </section>
-        <section className="panel performance-panel"><div className="panel-heading"><div><span className="eyebrow">PERFORMANCE</span><h2>Performance overview</h2><p>Calculated from closed paper trades only</p></div></div>
+        <section className="panel performance-panel" id="performance"><div className="panel-heading"><div><span className="eyebrow">PERFORMANCE</span><h2>Performance overview</h2><p>Calculated from closed paper trades only</p></div></div>
           <div className="win-ring" style={{'--win': (winRate ?? 0) + '%'}}><div><strong>{winRate === null ? '—' : winRate + '%'}</strong><small>Win rate</small></div></div>
           <div className="performance-metrics"><div><small>REALIZED P&amp;L</small><b className={pnl>=0?'positive':'negative'}>₹{money(pnl)}</b></div><div><small>CLOSED TRADES</small><b>{closedTrades.length}</b></div><div><small>WIN / LOSS</small><b>{winningTrades} / {closedTrades.length-winningTrades}</b></div></div>
         </section>
