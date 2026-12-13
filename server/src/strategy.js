@@ -67,6 +67,7 @@ export function scoreInstrument(instrument = {}, strategySettings = DEFAULT_STRA
     riskReward: Number((2 / 1.2).toFixed(2)),
     reasons: side === 'NEUTRAL' ? [] : reasons[side],
     indicators: { rsi14: indicators.rsi14, adx14: indicators.adx14, vwap: indicators.vwap },
+    volumeRatio: indicators.volumeSma20 > 0 ? Number((indicators.volume / indicators.volumeSma20).toFixed(2)) : null,
     executable: enabledCount >= 3 && side !== 'NEUTRAL' && score >= 80,
     enabledStrategies: STRATEGY_KEYS.filter(key => enabled[key]),
     disclaimer: 'Rule-based technical ranking only. A score is not a probability or executable instruction. Validate live quote, candle close, liquidity, market regime and risk limits.'
