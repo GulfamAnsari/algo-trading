@@ -53,7 +53,7 @@ export default function App() {
     try {
       const s = await api.kotakStatus();
       setStatus(s);
-      try { const config = await api.tradingConfig(); setTradingConfig(config); setTradingSettings(config.tradingSettings || current => current); setSelectedUniverse(current => current || (config.session?.running ? config.session.universe : config.universes?.find(item => item.available)?.id) || 'CUSTOM'); if (config.session?.running) { setTradingMode(config.session.mode); setStopLossPct(String(config.session.stopLossPct)); } } catch (configError) { console.warn('Trading configuration unavailable:', configError.message); }
+      try { const config = await api.tradingConfig(); setTradingConfig(config); if (config.tradingSettings) setTradingSettings(config.tradingSettings); setSelectedUniverse(current => current || (config.session?.running ? config.session.universe : config.universes?.find(item => item.available)?.id) || 'CUSTOM'); if (config.session?.running) { setTradingMode(config.session.mode); setStopLossPct(String(config.session.stopLossPct)); } } catch (configError) { console.warn('Trading configuration unavailable:', configError.message); }
       const t = await api.trades();
       setTrades(t);
       if (s.authenticated) {
@@ -396,8 +396,7 @@ export default function App() {
             <div><small>OPEN POSITIONS</small><b>{analyticsOpen.length}</b></div>
           </div>
           <div className="analytics-table-wrap"><table><thead><tr><th>DATE</th><th>SYMBOL</th><th>SIDE</th><th>ENTRY</th><th>EXIT</th><th>QTY</th><th>REALIZED P&amp;L</th><th>EXIT REASON</th></tr></thead><tbody>{analyticsClosed.slice().sort((a,b)=>Date.parse(b.closedAt||b.createdAt)-Date.parse(a.closedAt||a.createdAt)).map(t=><tr key={t.id}><td>{dateTime(t.closedAt||t.createdAt)}</td><td>{t.symbol}</td><td>{t.side}</td><td>₹{money(t.entry)}</td><td>₹{money(t.exit)}</td><td>{t.quantity}</td><td className={Number(t.pnl)>=0?'positive':'negative'}>₹{money(t.pnl)}</td><td>{t.exitReason||'MANUAL'}</td></tr>)}</tbody></table>{!analyticsClosed.length&&<div className="empty-state compact-empty">No closed trades in this date range yet.</div>}</div>
-          <div className="win-ring" style={{'--win': (winRate ?? 0) + '%'}}><div><strong>{winRate === null ? '—' : winRate + '%'}</strong><small>Win rate</small></div></div>
-          <div className="performance-metrics"><div><small>REALIZED P&amp;L</small><b className={pnl>=0?'positive':'negative'}>₹{money(pnl)}</b></div><div><small>CLOSED TRADES</small><b>{closedTrades.length}</b></div><div><small>WIN / LOSS</small><b>{winningTrades} / {closedTrades.length-winningTrades}</b></div></div>
+
         </section>
       </section>
       <details className="panel advanced-panel" id="advanced-settings">
