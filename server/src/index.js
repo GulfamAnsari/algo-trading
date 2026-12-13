@@ -339,13 +339,22 @@ app.get('/api/signals', async (_req, res, next) => {
     const signals = candidates.map(signal => {
       const instrument = instruments.find(item => item.symbol === signal.symbol);
       const quote = quotes.find(item => item.instrumentToken === instrument?.neoSymbol.split('|')[1] || item.symbol === signal.symbol);
-      if (!quote?.tradableForSignals) { const blocked = { ...signal, executable: false, label: 'BLOCKED: QUOTE NOT FRESH', quoteQuality: quote?.dataQuality || 'MISSING' }; blockedByQuote.push(blocked); return blocked; }
+      if (!quote?.tradableForSignals) { const blocked = { ...signal, executable: false, label: 'BLOCKED: QUOTE NOT FRESH', quoteQuality: quote?.dataQuality || 'MISSING', rejectionReasons: [`Kotak quote is missing or not fresh (${quote?.dataQuality || 'MISSING'}).`] }; blockedByQuote.push(blocked); return blocked; }
       const direction = signal.side === 'LONG' ? 1 : -1;
       const atrDistance = Math.abs(signal.entryReference - signal.stopLossReference);
       const entry = quote.ltp;
       return { ...signal, side: signal.side, orderSide: direction > 0 ? 'BUY' : 'SELL', entryReference: entry, stopLossReference: Number((entry - direction * atrDistance).toFixed(2)), targetReference: Number((entry + direction * atrDistance * 1.6667).toFixed(2)), quoteTimestamp: quote.sourceTimestamp, quoteQuality: quote.dataQuality, executable: true };
     });
-    res.json({ provider: 'KOTAK_NEO', universe: requestedUniverse, timeframe: '5min', generatedAt: new Date().toISOString(), count: signals.length, signals: signals.sort((a,b) => b.score-a.score), rejected: [...output.filter(item => !item.executable || item.score < Number(tradingSettings.minSignalScore) || (item.side === 'LONG' ? tradingSettings.allowLong === false : tradingSettings.allowShort === false) || (item.volumeRatio != null && item.volumeRatio < Number(tradingSettings.minVolumeMultiplier))), ...blockedByQuote], failures });
+    res.json({ provider: 'KOTAK_NEO', universe: requestedUniverse, timeframe: '5min', generatedAt: new Date().toISOString(), count: signals.length, signals: signals.sort((a,b) => b.score-a.score), rejected: [
+      ...output.filter(item => !item.executable || item.score < Number(tradingSettings.minSignalScore) || (item.side === 'LONG' ? tradingSettings.allowLong === false : tradingSettings.allowShort === false) || (item.volumeRatio != null && item.volumeRatio < Number(tradingSettings.minVolumeMultiplier))).map(item => ({ ...item, rejectionReasons: [
+        !item.executable ? item.label : null,
+        item.score < Number(tradingSettings.minSignalScore) ? `Score ${item.score} is below minimum ${tradingSettings.minSignalScore}.` : null,
+        item.side === 'LONG' && tradingSettings.allowLong === false ? 'Long entries are disabled.' : null,
+        item.side === 'SHORT' && tradingSettings.allowShort === false ? 'Short entries are disabled.' : null,
+        item.volumeRatio != null && item.volumeRatio < Number(tradingSettings.minVolumeMultiplier) ? `Volume ratio ${item.volumeRatio}× is below minimum ${tradingSettings.minVolumeMultiplier}×.` : null
+      ].filter(Boolean) })),
+      ...blockedByQuote
+    ], failures });
   } catch (e) { next(e); }
 });
 app.post('/api/trading/universes/refresh', async (_req, res, next) => {
@@ -430,7 +439,7 @@ app.put('/api/settings', async (req, res, next) => {
       else if (!Number.isFinite(Number(value))) return res.status(400).json({ error: `${key} must be numeric.` });
     }
     const nextSettings = { ...current, ...safeUpdates, liveTradingEnabled: false, mode: 'paper' };
-    const bounds = { capital: [1000, 100000000], riskPerTradePct: [0.1, 2], maxDailyLossPct: [0.1, 10], maxTradesPerDay: [1, 20], maxConcurrentPositions: [1, 10], minimumRiskReward: [1, 5], minSignalScore: [50, 100], minVolumeMultiplier: [0, 10], targetRiskReward: [1, 5], cooldownMinutes: [0, 240] };
+    const bounds = { capital: [1000, 100000000], riskPerTradePct: [0.1, 2], maxDailyLossPct: [0.1, 10], maxTradesPerDay: [1, 20], maxConcurrentPositions: [1, 10], minimumRiskReward: [1, 5], minSignalScore: [50, 100], minVolumeMultiplier: [0, 10], targetRiskReward: [1, 5], cooldownMinutes: [0, 240], maxConsecutiveLosses: [1, 10] };
     for (const [key, [min, max]] of Object.entries(bounds)) { const value = Number(nextSettings[key]); if (!Number.isFinite(value) || value < min || value > max) return res.status(400).json({ error: `${key} must be between ${min} and ${max}.` }); nextSettings[key] = value; }
     res.json(await writeJson('settings.json', nextSettings));
   } catch (e) { next(e); }
@@ -539,7 +548,7 @@ async function executePaperSignalCycle(session) {
   const candidates = (payload.signals || []).filter(item => item.executable).sort((a, b) => b.score - a.score);
   const rejections = [];
   if (!candidates.length) {
-    const topRejected = (payload.rejected || []).slice(0, 5).map(item => `${item.symbol}: ${item.label || 'below signal requirements'}${item.score != null ? ` (score ${item.score})` : ''}`);
+    const topRejected = (payload.rejected || []).slice(0, 5).map(item => `${item.symbol}: ${(item.rejectionReasons || [item.label || 'below signal requirements']).join(' ')}`);
     return { created: null, candidates: 0, rejectedCount: (payload.rejected || []).length, failures: payload.failures || [], reason: topRejected.length ? `No qualifying signals. ${topRejected.join('; ')}` : (payload.failures?.length ? `Market data failures: ${payload.failures.slice(0, 3).map(item => `${item.symbol}: ${item.error}`).join('; ')}` : 'No signals passed the technical, volume and quote filters.'), generatedAt: payload.generatedAt };
   }
   const [storedSettings, trades, orders] = await Promise.all([
