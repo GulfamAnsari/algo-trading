@@ -36,6 +36,11 @@ export default function App() {
   const [strategyMessage, setStrategyMessage] = useState('');
   const lastSignalFetchRef = useRef(0);
   const [universeBusy, setUniverseBusy] = useState(false);
+  const [chartSymbol, setChartSymbol] = useState('');
+  const [chartInterval, setChartInterval] = useState('5min');
+  const [chartCandles, setChartCandles] = useState([]);
+  const [chartLoading, setChartLoading] = useState(false);
+  const [chartError, setChartError] = useState('');
 
   const refresh = useCallback(async () => {
     setLoading(true); setError('');
@@ -155,10 +160,38 @@ export default function App() {
   };
 
   const quotes = market?.quotes || [];
+  const chartInstrument = market?.instruments?.find(item => item.symbol === chartSymbol) || market?.instruments?.find(item => item.quote?.tradableForSignals) || market?.instruments?.[0] || null;
+  useEffect(() => {
+    if (!status?.authenticated || !chartInstrument?.neoSymbol) { setChartCandles([]); return; }
+    let cancelled = false;
+    const loadChart = async () => {
+      setChartLoading(true); setChartError('');
+      try {
+        const token = chartInstrument.neoSymbol.split('|')[1];
+        const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+        const yesterday = new Date(Date.now() - 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+        const result = await api.historical({ exchange: chartInstrument.neoSymbol.split('|')[0], token, fromDate: yesterday, toDate: today, interval: chartInterval });
+        if (!cancelled) setChartCandles((result.candles || []).slice(-72));
+      } catch (e) { if (!cancelled) { setChartCandles([]); setChartError(e.message); } }
+      finally { if (!cancelled) setChartLoading(false); }
+    };
+    loadChart();
+    const timer = window.setInterval(loadChart, 60000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [status?.authenticated, chartInstrument?.symbol, chartInstrument?.neoSymbol, chartInterval]);
+  useEffect(() => {
+    if (!chartSymbol && market?.instruments?.length) {
+      const preferred = market.instruments.find(item => item.symbol === 'NIFTY50') || market.instruments.find(item => item.quote?.tradableForSignals) || market.instruments[0];
+      setChartSymbol(preferred.symbol);
+    }
+  }, [market?.instruments, chartSymbol]);
   const valid = quotes.filter(q => q.tradableForSignals);
   const invalid = quotes.filter(q => !q.tradableForSignals);
   const openTrades = trades.filter(t => t.status === 'OPEN');
-  const pnl = trades.filter(t => t.status === 'CLOSED').reduce((sum, t) => sum + Number(t.pnl || 0), 0);
+  const closedTrades = trades.filter(t => t.status === 'CLOSED');
+  const pnl = closedTrades.reduce((sum, t) => sum + Number(t.pnl || 0), 0);
+  const winningTrades = closedTrades.filter(t => Number(t.pnl || 0) > 0).length;
+  const winRate = closedTrades.length ? Math.round(winningTrades / closedTrades.length * 100) : null;
 
   return <div className="app-shell">
     <aside className="sidebar">
@@ -183,11 +216,11 @@ export default function App() {
         </form>
         <p className="form-hint">Never share your TOTP, MPIN, API token or session token. Re-authentication is required after a server restart.</p>
       </section>}
-      <section className="stats-grid dashboard-stats">
-        <Stat label="BROKER SESSION" value={status?.authenticated ? 'CONNECTED' : 'OFFLINE'} detail={status?.authenticatedAt ? dateTime(status.authenticatedAt) : 'Authenticate Kotak Neo'} />
-        <Stat label="STRATEGY STATUS" value={tradingConfig?.session?.running ? tradingConfig.session.mode : 'STOPPED'} detail={tradingConfig?.session?.running ? tradingConfig.session.universe + ' · ' + tradingConfig.session.instrumentCount + ' stocks' : 'No active strategy'} />
-        <Stat label="FRESH QUOTES" value={valid.length} detail="Timestamp and OHLC validated" />
-        <Stat label="PAPER OPEN TRADES" value={openTrades.length} detail={'Closed P&L ₹' + money(pnl)} />
+      <section className="stats-grid dashboard-stats hero-stats">
+        <Stat label="BROKER CONNECTION" value={status?.authenticated ? 'CONNECTED' : 'OFFLINE'} detail={status?.authenticatedAt ? 'Session · ' + dateTime(status.authenticatedAt) : 'Connect Kotak Neo'} />
+        <Stat label="REALIZED PAPER P&L" value={'₹' + money(pnl)} detail={closedTrades.length + ' closed paper trades'} />
+        <Stat label="OPEN PAPER POSITIONS" value={openTrades.length} detail="Simulated positions only" />
+        <Stat label="WIN RATE" value={winRate === null ? '—' : winRate + '%'} detail={closedTrades.length + ' closed trades · ' + valid.length + ' fresh quotes'} />
       </section>
 
       <section className="panel strategy-panel primary-workflow" id="automated-trading">
@@ -214,6 +247,25 @@ export default function App() {
         {strategyMessage && <div className="meta-line strategy-message">{strategyMessage}</div>}
       </section>
 
+      <section className="overview-grid">
+        <div className="panel chart-panel">
+          <div className="panel-heading chart-heading"><div><span className="eyebrow">MARKET MONITOR</span><h2>{chartInstrument?.name || 'Live market chart'}</h2><p>Kotak Neo historical candles · refreshed every minute</p></div><div className="chart-tools">
+            <select aria-label="Chart instrument" value={chartInstrument?.symbol || ''} onChange={e => setChartSymbol(e.target.value)}>{(market?.instruments || []).map(item => <option key={item.symbol} value={item.symbol}>{item.symbol}</option>)}</select>
+            <div className="interval-switch">{['1min','5min','15min','30min','60min'].map(value => <button key={value} className={chartInterval === value ? 'active' : ''} onClick={() => setChartInterval(value)}>{value.replace('min','m').replace('60m','1h')}</button>)}</div>
+          </div></div>
+          <div className="chart-price-line">{chartInstrument?.quote?.ltp ? <><strong>₹{money(chartInstrument.quote.ltp)}</strong><span className={Number(chartInstrument.quote.change)>=0?'positive':'negative'}>{chartInstrument.quote.changePercent == null ? 'Live quote' : (Number(chartInstrument.quote.changePercent)>=0?'+':'')+Number(chartInstrument.quote.changePercent).toFixed(2)+'%'}</span></> : <span className="muted">Waiting for a verified quote</span>}</div>
+          <CandleChart candles={chartCandles} loading={chartLoading} error={chartError} />
+          <div className="chart-foot"><span>● KOTAK NEO HISTORICAL</span><span>{chartCandles.length} candles · no synthetic prices</span></div>
+        </div>
+        <div className="panel signal-panel">
+          <div className="panel-heading"><div><span className="eyebrow">STRATEGY OUTPUT</span><h2>Live signals</h2><p>Rule-based candidates with quote validation</p></div><span className="tag green">{signals.length} FOUND</span></div>
+          <div className="signal-list">
+            {signals.slice(0,5).map(signal => <div className="signal-row" key={signal.symbol}><span className={signal.side === 'LONG' ? 'signal-side buy' : signal.side === 'SHORT' ? 'signal-side sell' : 'signal-side neutral'}>{signal.side}</span><div className="signal-detail"><b>{signal.symbol}</b><small>Entry ₹{money(signal.entryReference)} · SL ₹{money(signal.stopLossReference)} · TGT ₹{money(signal.targetReference)}</small></div><strong className="signal-score">{signal.score}%</strong></div>)}
+            {!signals.length && <div className="empty-state"><b>No qualified signals yet</b><span>Validated candle history and a fresh Kotak quote are required before a candidate appears.</span></div>}
+          </div>
+          <div className="signal-footer">{signalUpdatedAt ? 'Updated ' + dateTime(signalUpdatedAt) : 'Waiting for signal scan'} <button onClick={refresh} disabled={loading}>Refresh ↗</button></div>
+        </div>
+      </section>
       <section className="panel market-panel" id="market-monitor">
         <div className="panel-heading"><div><h2>Market monitor</h2><p>Fresh Kotak quotes and rule-based technical candidates for the selected universe.</p></div><span className="tag green">{valid.length} FRESH QUOTES</span></div>
         <div className="market-subheading"><b>Technical signals</b><span>{signals.length} candidates {signalUpdatedAt ? '· Updated ' + dateTime(signalUpdatedAt) : ''}</span></div>
@@ -224,14 +276,18 @@ export default function App() {
         {market && <><div className="meta-line">Last broker response: {dateTime(market.receivedAt)} · Source: {market.source}</div><div className="table-wrap"><table><thead><tr><th>INSTRUMENT</th><th>LTP</th><th>CHANGE</th><th>OPEN</th><th>HIGH</th><th>LOW</th><th>SOURCE TIME</th><th>QUALITY</th></tr></thead><tbody>{market.instruments.map(item => { const q=item.quote; return <tr key={item.symbol}><td><b>{item.name}</b><small className="subcell">{item.symbol}</small></td><td>{money(q?.ltp)}</td><td className={Number(q?.change)>=0?'positive':'negative'}>{money(q?.change)}</td><td>{money(q?.ohlc?.open)}</td><td>{money(q?.ohlc?.high)}</td><td>{money(q?.ohlc?.low)}</td><td>{dateTime(q?.sourceTimestamp)}</td><td><span className={q?.tradableForSignals?'status-open':'status-closed'}>{q?.dataQuality || 'NO QUOTE'}</span></td></tr>; })}</tbody></table></div></>}
       </section>
 
-      <section className="panel positions-panel" id="positions">
-        <div className="panel-heading"><div><h2>Positions & trade history</h2><p>{openTrades.length} open paper positions · {trades.length} total paper trades</p></div><span className="tag green">PAPER LEDGER</span></div>
-        <div className="performance-strip"><div><small>OPEN PAPER TRADES</small><b>{openTrades.length}</b></div><div><small>CLOSED TRADES</small><b>{trades.filter(t => t.status === 'CLOSED').length}</b></div><div><small>REALIZED PAPER P&amp;L</small><b className={pnl >= 0 ? 'positive' : 'negative'}>₹{money(pnl)}</b></div></div>
-        {trades.length === 0 && <div className="empty-state compact-empty"><b>No paper trades yet</b><span>Start a paper strategy to simulate trades. Live broker positions are not represented in this paper ledger.</span></div>}
-        {trades.length > 0 && <div className="table-wrap"><table><thead><tr><th>SYMBOL</th><th>SIDE</th><th>ENTRY</th><th>QTY</th><th>STATUS</th><th>P&amp;L</th></tr></thead><tbody>{trades.slice(0,30).map(t=><tr key={t.id}><td><b>{t.symbol}</b></td><td>{t.side}</td><td>{money(t.entry)}</td><td>{t.quantity}</td><td>{t.status}</td><td className={Number(t.pnl)>=0?'positive':'negative'}>{money(t.pnl)}</td></tr>)}</tbody></table></div>}
-        <p className="form-hint">Paper ledger P&amp;L is simulated and is not broker-reconciled. Live positions require a separate verified broker position feed.</p>
+      <section className="lower-grid">
+        <section className="panel positions-panel" id="positions">
+          <div className="panel-heading"><div><span className="eyebrow">PAPER LEDGER</span><h2>Open positions & trade history</h2><p>{openTrades.length} open paper positions · {trades.length} total paper trades</p></div><span className="tag green">SIMULATED</span></div>
+          <div className="table-wrap"><table><thead><tr><th>SYMBOL</th><th>SIDE</th><th>ENTRY</th><th>QTY</th><th>STATUS</th><th>P&amp;L</th></tr></thead><tbody>{trades.slice(0,12).map(t=><tr key={t.id}><td><b>{t.symbol}</b></td><td>{t.side}</td><td>₹{money(t.entry)}</td><td>{t.quantity}</td><td>{t.status}</td><td className={Number(t.pnl)>=0?'positive':'negative'}>{t.pnl == null ? '—' : '₹'+money(t.pnl)}</td></tr>)}</tbody></table></div>
+          {!trades.length && <div className="empty-state compact-empty"><b>No paper trades yet</b><span>Start paper trading to populate positions. Live broker positions are not shown in this ledger.</span></div>}
+          <p className="form-hint">Paper ledger P&amp;L is simulated and is not broker-reconciled.</p>
+        </section>
+        <section className="panel performance-panel"><div className="panel-heading"><div><span className="eyebrow">PERFORMANCE</span><h2>Performance overview</h2><p>Calculated from closed paper trades only</p></div></div>
+          <div className="win-ring" style={{'--win': (winRate ?? 0) + '%'}}><div><strong>{winRate === null ? '—' : winRate + '%'}</strong><small>Win rate</small></div></div>
+          <div className="performance-metrics"><div><small>REALIZED P&amp;L</small><b className={pnl>=0?'positive':'negative'}>₹{money(pnl)}</b></div><div><small>CLOSED TRADES</small><b>{closedTrades.length}</b></div><div><small>WIN / LOSS</small><b>{winningTrades} / {closedTrades.length-winningTrades}</b></div></div>
+        </section>
       </section>
-
       <details className="panel advanced-panel" id="advanced-settings">
         <summary><div><b>Advanced settings & diagnostics</b><span>Broker instrument mapping, custom symbols and manual simulation tools</span></div><span className="tag">OPTIONAL</span></summary>
         <div className="advanced-content">
@@ -266,3 +322,16 @@ export default function App() {
   </div>;
 }
 function Stat({label,value,detail}) { return <div className="stat-card"><div className="stat-top">{label}</div><strong>{value}</strong><small>{detail}</small></div>; }
+function CandleChart({ candles, loading, error }) {
+  if (loading && !candles.length) return <div className="chart-empty">Loading validated Kotak candles…</div>;
+  if (error) return <div className="chart-empty">{error}</div>;
+  if (!candles.length) return <div className="chart-empty">No historical candles returned for this instrument and interval.</div>;
+  const width=760, height=250, pad=18;
+  const min=Math.min(...candles.map(c=>c.low)), max=Math.max(...candles.map(c=>c.high));
+  const range=max-min || 1, slot=(width-pad*2)/candles.length, body=Math.max(2,Math.min(9,slot*.58));
+  const y=value=>pad+(max-value)/range*(height-pad*2);
+  return <div className="candle-chart"><svg viewBox={'0 0 '+width+' '+height} role="img" aria-label="Kotak Neo historical candlestick chart">
+    {[0,1,2,3,4].map(i=><g key={i}><line x1={pad} x2={width-pad} y1={pad+i*(height-pad*2)/4} y2={pad+i*(height-pad*2)/4} stroke="#243349" strokeDasharray="3 5"/><text x={pad} y={pad+i*(height-pad*2)/4-4} fill="#73849b" fontSize="10">{(max-i*range/4).toFixed(2)}</text></g>)}
+    {candles.map((c,i)=>{const x=pad+i*slot+slot/2, up=c.close>=c.open, top=y(Math.max(c.open,c.close)), bottom=y(Math.min(c.open,c.close)); return <g key={String(c.time)+i}><line x1={x} x2={x} y1={y(c.high)} y2={y(c.low)} stroke={up?'#28d6a0':'#f06e83'} strokeWidth="1.4"/><rect x={x-body/2} y={top} width={body} height={Math.max(2,bottom-top)} rx="1" fill={up?'#28d6a0':'#f06e83'}/></g>;})}
+  </svg></div>;
+}
