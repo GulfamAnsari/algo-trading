@@ -431,7 +431,7 @@ app.get('/api/settings', async (_req, res, next) => { try { res.json({ ...DEFAUL
 app.put('/api/settings', async (req, res, next) => {
   try {
     const current = { ...DEFAULT_RISK_SETTINGS, ...(await readJson('settings.json', {})) };
-    const { liveTradingEnabled, mode, ...safeUpdates } = req.body || {};
+    const { liveTradingEnabled, mode, universe, stopLossPct, ...safeUpdates } = req.body || {};
     const allowed = Object.keys(DEFAULT_RISK_SETTINGS);
     for (const [key, value] of Object.entries(safeUpdates)) {
       if (!allowed.includes(key)) return res.status(400).json({ error: `Unknown trading parameter: ${key}.` });
