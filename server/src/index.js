@@ -335,16 +335,17 @@ app.get('/api/signals', async (_req, res, next) => {
     } catch (error) {
       return res.status(502).json({ error: 'Could not validate live quotes; signals are not executable.', detail: error.message, signals: [], provider: 'KOTAK_NEO' });
     }
+    const blockedByQuote = [];
     const signals = candidates.map(signal => {
       const instrument = instruments.find(item => item.symbol === signal.symbol);
       const quote = quotes.find(item => item.instrumentToken === instrument?.neoSymbol.split('|')[1] || item.symbol === signal.symbol);
-      if (!quote?.tradableForSignals) return { ...signal, executable: false, label: 'BLOCKED: QUOTE NOT FRESH', quoteQuality: quote?.dataQuality || 'MISSING' };
+      if (!quote?.tradableForSignals) { const blocked = { ...signal, executable: false, label: 'BLOCKED: QUOTE NOT FRESH', quoteQuality: quote?.dataQuality || 'MISSING' }; blockedByQuote.push(blocked); return blocked; }
       const direction = signal.side === 'LONG' ? 1 : -1;
       const atrDistance = Math.abs(signal.entryReference - signal.stopLossReference);
       const entry = quote.ltp;
       return { ...signal, side: signal.side, orderSide: direction > 0 ? 'BUY' : 'SELL', entryReference: entry, stopLossReference: Number((entry - direction * atrDistance).toFixed(2)), targetReference: Number((entry + direction * atrDistance * 1.6667).toFixed(2)), quoteTimestamp: quote.sourceTimestamp, quoteQuality: quote.dataQuality, executable: true };
     });
-    res.json({ provider: 'KOTAK_NEO', universe: requestedUniverse, timeframe: '5min', generatedAt: new Date().toISOString(), count: signals.length, signals: signals.sort((a,b) => b.score-a.score), rejected: output.filter(item => !item.executable || item.score < Number(tradingSettings.minSignalScore) || (item.side === 'LONG' ? tradingSettings.allowLong === false : tradingSettings.allowShort === false) || (item.volumeRatio != null && item.volumeRatio < Number(tradingSettings.minVolumeMultiplier))), failures });
+    res.json({ provider: 'KOTAK_NEO', universe: requestedUniverse, timeframe: '5min', generatedAt: new Date().toISOString(), count: signals.length, signals: signals.sort((a,b) => b.score-a.score), rejected: [...output.filter(item => !item.executable || item.score < Number(tradingSettings.minSignalScore) || (item.side === 'LONG' ? tradingSettings.allowLong === false : tradingSettings.allowShort === false) || (item.volumeRatio != null && item.volumeRatio < Number(tradingSettings.minVolumeMultiplier))), ...blockedByQuote], failures });
   } catch (e) { next(e); }
 });
 app.post('/api/trading/universes/refresh', async (_req, res, next) => {
@@ -486,7 +487,7 @@ app.post('/api/paper/monitor', async (_req, res, next) => {
       if (!quote?.tradableForSignals) continue;
       const hitStop = trade.side === 'BUY' ? quote.ltp <= trade.stopLoss : quote.ltp >= trade.stopLoss;
       const hitTarget = trade.side === 'BUY' ? quote.ltp >= trade.target : quote.ltp <= trade.target;
-      if (!hitStop && !hitTarget) continue;
+      if (!hitStop && !hitTarget) { trade.unrealizedPnl = Number(((trade.side === 'BUY' ? quote.ltp - trade.entry : trade.entry - quote.ltp) * trade.quantity).toFixed(2)); trade.markPrice = quote.ltp; trade.markedAt = receivedAt; continue; }
       trade.exit = quote.ltp;
       trade.pnl = Number(((trade.side === 'BUY' ? trade.exit - trade.entry : trade.entry - trade.exit) * trade.quantity).toFixed(2));
       trade.status = 'CLOSED';
@@ -496,8 +497,8 @@ app.post('/api/paper/monitor', async (_req, res, next) => {
       trade.exitSource = 'KOTAK_NEO';
       closed.push(trade);
     }
+    await writeJson('trades.json', trades);
     if (closed.length) {
-      await writeJson('trades.json', trades);
       const orders = await readJson('orders.json', []);
       for (const trade of closed) orders.unshift({ id: crypto.randomUUID(), tradeId: trade.id, symbol: trade.symbol, side: trade.side === 'BUY' ? 'SELL' : 'BUY', type: 'PAPER_EXIT', status: 'SIMULATED_FILLED', quantity: trade.quantity, price: trade.exit, reason: trade.exitReason, createdAt: receivedAt });
       await writeJson('orders.json', orders);
@@ -531,7 +532,7 @@ app.use((err, _req, res, _next) => {
 async function executePaperSignalCycle(session) {
   const local = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
   const minutes = local.getHours() * 60 + local.getMinutes();
-  if (local.getDay() === 0 || local.getDay() === 6 || minutes < 9 * 60 + 20 || minutes >= 15 * 60) return { skipped: true, reason: 'Outside the strategy entry window (09:20–15:00 IST).' };
+  if (local.getDay() === 0 || local.getDay() === 6 || minutes < 9 * 60 + 20 || minutes >= 15 * 60) return { skipped: true, reason: 'Outside the strategy entry window (09:20–15:00 IST).', candidates: 0 };
   const response = await fetch(`http://127.0.0.1:${PORT}/api/signals?universe=${encodeURIComponent(session.universe)}`);
   if (!response.ok) throw new Error(`Signal scan failed with HTTP ${response.status}.`);
   const payload = await response.json();
@@ -539,11 +540,12 @@ async function executePaperSignalCycle(session) {
   const rejections = [];
   if (!candidates.length) {
     const topRejected = (payload.rejected || []).slice(0, 5).map(item => `${item.symbol}: ${item.label || 'below signal requirements'}${item.score != null ? ` (score ${item.score})` : ''}`);
-    return { created: null, candidates: 0, reason: topRejected.length ? `No qualifying signals. ${topRejected.join('; ')}` : (payload.failures?.length ? `Market data failures: ${payload.failures.slice(0, 3).map(item => `${item.symbol}: ${item.error}`).join('; ')}` : 'No signals passed the technical, volume and quote filters.'), generatedAt: payload.generatedAt };
+    return { created: null, candidates: 0, rejectedCount: (payload.rejected || []).length, failures: payload.failures || [], reason: topRejected.length ? `No qualifying signals. ${topRejected.join('; ')}` : (payload.failures?.length ? `Market data failures: ${payload.failures.slice(0, 3).map(item => `${item.symbol}: ${item.error}`).join('; ')}` : 'No signals passed the technical, volume and quote filters.'), generatedAt: payload.generatedAt };
   }
-  const [settings, trades, orders] = await Promise.all([
-    readJson('settings.json', DEFAULT_RISK_SETTINGS), readJson('trades.json', []), readJson('orders.json', [])
+  const [storedSettings, trades, orders] = await Promise.all([
+    readJson('settings.json', {}), readJson('trades.json', []), readJson('orders.json', [])
   ]);
+  const settings = { ...DEFAULT_RISK_SETTINGS, ...storedSettings };
   const openTrades = trades.filter(item => item.status === 'OPEN');
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   const todayTrades = trades.filter(item => item.createdAt && new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(item.createdAt)) === today);
@@ -561,7 +563,7 @@ async function executePaperSignalCycle(session) {
     const stopLoss = Number((entry - direction * distance).toFixed(2));
     const target = Number((entry + direction * distance * Number(settings.targetRiskReward || settings.minimumRiskReward || 1.5)).toFixed(2));
     const risk = validatePaperOrder({ symbol: signal.symbol, side: signal.orderSide, entry, stopLoss, target }, settings, trades, openTrades);
-    if (!risk.valid) continue;
+    if (!risk.valid) { rejections.push(`${signal.symbol}: ${risk.errors.join(' ')}`); continue; }
     const now = new Date().toISOString();
     created = { id: crypto.randomUUID(), symbol: signal.symbol, side: signal.orderSide, entry, stopLoss, target, quantity: risk.quantity, riskReward: risk.riskReward, riskBudget: risk.riskBudget, status: 'OPEN', mode: 'PAPER', entrySource: 'KOTAK_NEO', quoteTimestamp: signal.quoteTimestamp, signalScore: signal.score, createdAt: now, updatedAt: now, pnl: 0 };
     trades.unshift(created);
@@ -570,7 +572,7 @@ async function executePaperSignalCycle(session) {
     await writeJson('orders.json', orders);
     break;
   }
-  return { created, candidates: candidates.length, generatedAt: payload.generatedAt, reason: created ? `Paper order simulated and filled for ${created.symbol}.` : (rejections[0] || 'No candidate passed final risk checks.'), rejections };
+  return { created, candidates: candidates.length, rejectedCount: (payload.rejected || []).length, generatedAt: payload.generatedAt, reason: created ? `Paper order simulated and filled for ${created.symbol}.` : (rejections[0] || 'No candidate passed final risk checks.'), rejections };
 }
 
 let runnerBusy = false;
