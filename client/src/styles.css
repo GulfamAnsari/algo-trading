@@ -222,3 +222,22 @@ footer{border-top-color:#1d2c40}
 @media(max-width:1050px){.parameter-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.analytics-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:650px){.parameter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.analytics-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.parameter-heading,.analytics-toolbar{align-items:flex-start;flex-direction:column}}
 @media(max-width:430px){.parameter-grid{grid-template-columns:1fr}}
+
+
+/* First-run trading guide */
+.guide-panel{margin:18px 0 22px;scroll-margin-top:18px}
+.guide-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:19px}
+.guide-step{display:flex;gap:12px;padding:14px;border:1px solid #26364a;background:#0d1725;border-radius:8px;min-width:0}
+.guide-number{flex:0 0 31px;height:31px;display:grid;place-items:center;border-radius:7px;background:#15352f;color:#5cdbb0;font:11px 'DM Mono',monospace}
+.guide-step b{font-size:12px;color:#e5edf7}
+.guide-step p{margin:6px 0 0;color:#91a1b6;font-size:11px;line-height:1.65}
+.guide-step code{color:#8de0c4;background:#142a2a;padding:1px 4px;border-radius:3px}
+.guide-callout{margin-top:14px;padding:12px 14px;border:1px solid #3b4b38;background:#171f1c;border-radius:7px;color:#b8c8b8;font-size:11px;line-height:1.6}
+.guide-callout b{color:#d8e8d7}
+.guide-actions{display:flex;align-items:center;gap:16px;margin-top:15px}
+.guide-actions .primary-button{margin:0;text-decoration:none;padding:10px 14px}
+.guide-secondary-link{font-size:11px;color:#65d8b2;text-decoration:none}
+.guide-secondary-link:hover{text-decoration:underline}
+.guide-live-warning{margin-top:14px;padding:11px 13px;border-left:3px solid #c18b43;background:#211d17;color:#cbbda4;font-size:10px;line-height:1.6}
+.guide-live-warning b{color:#f0cb83}
+@media(max-width:760px){.guide-grid{grid-template-columns:1fr}.guide-actions{align-items:flex-start;flex-direction:column;gap:10px}}
