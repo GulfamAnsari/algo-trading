@@ -28,7 +28,7 @@ export default function App() {
   const [paperBusy, setPaperBusy] = useState(false);
   const [paperMessage, setPaperMessage] = useState('');
   const [tradingConfig, setTradingConfig] = useState(null);
-  const [tradingSettings, setTradingSettings] = useState({ capital:75000, riskPerTradePct:0.5, maxDailyLossPct:1.5, maxTradesPerDay:3, maxConcurrentPositions:2, minimumRiskReward:1.5, minSignalScore:80, minVolumeMultiplier:1, targetRiskReward:1.5, cooldownMinutes:15, allowLong:true, allowShort:true });
+  const [tradingSettings, setTradingSettings] = useState({ capital:75000, riskPerTradePct:0.5, maxDailyLossPct:1.5, maxTradesPerDay:3, maxConcurrentPositions:2, minimumRiskReward:1.5, minSignalScore:80, minVolumeMultiplier:0.8, targetRiskReward:1.5, cooldownMinutes:15, maxConsecutiveLosses:2, allowLong:true, allowShort:true });
   const [settingsBusy, setSettingsBusy] = useState(false);
   const [settingsMessage, setSettingsMessage] = useState('');
   const [analyticsRange, setAnalyticsRange] = useState('ALL');
@@ -315,6 +315,7 @@ export default function App() {
           <label>Minimum signal score<input type="number" min="50" max="100" step="1" value={tradingSettings.minSignalScore} onChange={e=>updateTradingSetting('minSignalScore',Number(e.target.value))}/><small>Higher scores demand stronger agreement between enabled indicators.</small></label>
           <label>Minimum volume ratio<input type="number" min="0" max="10" step="0.1" value={tradingSettings.minVolumeMultiplier} onChange={e=>updateTradingSetting('minVolumeMultiplier',Number(e.target.value))}/><small>Requires latest 5-minute volume to meet this multiple of its 20-candle average.</small></label>
           <label>Symbol cooldown (minutes)<input type="number" min="0" max="240" step="5" value={tradingSettings.cooldownMinutes} onChange={e=>updateTradingSetting('cooldownMinutes',Number(e.target.value))}/><small>Prevents repeatedly re-entering the same stock too quickly.</small></label>
+          <label>Consecutive loss limit<input type="number" min="1" max="10" step="1" value={tradingSettings.maxConsecutiveLosses} onChange={e=>updateTradingSetting('maxConsecutiveLosses',Number(e.target.value))}/><small>Pauses new entries after this many consecutive losing closed trades in a day.</small></label>
           <label className="parameter-check"><input type="checkbox" checked={tradingSettings.allowLong} onChange={e=>updateTradingSetting('allowLong',e.target.checked)}/> Allow long / BUY entries<small>Disable if your strategy should only take short setups.</small></label>
           <label className="parameter-check"><input type="checkbox" checked={tradingSettings.allowShort} onChange={e=>updateTradingSetting('allowShort',e.target.checked)}/> Allow short / SELL entries<small>Disable if your strategy should only take long setups.</small></label>
         </div>
