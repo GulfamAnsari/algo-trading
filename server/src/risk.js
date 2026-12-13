@@ -6,9 +6,10 @@ export const DEFAULT_RISK_SETTINGS = Object.freeze({
   maxConcurrentPositions: 2,
   minimumRiskReward: 1.5,
   minSignalScore: 80,
-  minVolumeMultiplier: 1,
+  minVolumeMultiplier: 0.8,
   targetRiskReward: 1.5,
   cooldownMinutes: 15,
+  maxConsecutiveLosses: 2,
   allowLong: true,
   allowShort: true
 });
@@ -22,7 +23,7 @@ const indiaDateKey = value => new Intl.DateTimeFormat('en-CA', {
 export function validatePaperOrder(order = {}, settings = {}, trades = [], openTrades = []) {
   const config = { ...DEFAULTS, ...settings };
   const errors = [];
-  for (const key of ['capital', 'riskPerTradePct', 'maxDailyLossPct', 'maxTradesPerDay', 'maxConcurrentPositions', 'minimumRiskReward']) {
+  for (const key of ['capital', 'riskPerTradePct', 'maxDailyLossPct', 'maxTradesPerDay', 'maxConcurrentPositions', 'minimumRiskReward', 'maxConsecutiveLosses']) {
     if (!Number.isFinite(Number(config[key])) || Number(config[key]) <= 0) errors.push(`Invalid risk setting: ${key}.`);
   }
   const entry = Number(order.entry), stopLoss = Number(order.stopLoss), target = Number(order.target);
@@ -48,7 +49,10 @@ export function validatePaperOrder(order = {}, settings = {}, trades = [], openT
   const realizedLoss = todayTrades.reduce((sum, t) => sum + Math.min(0, Number(t.pnl || 0)), 0);
   const dailyLossLimit = Number(config.capital) * Number(config.maxDailyLossPct) / 100;
   if (Math.abs(realizedLoss) >= dailyLossLimit) errors.push('Daily loss limit reached.');
-  if (todayTrades.filter(t => t.status === 'CLOSED' && Number(t.pnl || 0) < 0).length >= 2) errors.push('Trading paused after two losing trades today.');
+  const recentClosedToday = todayTrades.filter(t => t.status === 'CLOSED').sort((a, b) => Date.parse(b.closedAt || b.createdAt) - Date.parse(a.closedAt || a.createdAt));
+  let consecutiveLosses = 0;
+  for (const trade of recentClosedToday) { if (Number(trade.pnl || 0) < 0) consecutiveLosses++; else break; }
+  if (consecutiveLosses >= Number(config.maxConsecutiveLosses)) errors.push(`Trading paused after ${consecutiveLosses} consecutive losing trades today.`);
 
   return { valid: errors.length === 0, errors, quantity, riskBudget, riskReward: Number(rr.toFixed(2)), estimatedExposure: quantity * entry };
 }
