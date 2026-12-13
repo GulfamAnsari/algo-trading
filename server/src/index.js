@@ -4,7 +4,7 @@ import cors from 'cors';
 import { calculateIndicators } from './indicators.js';
 import { readJson, writeJson } from './storage.js';
 import { validatePaperOrder } from './risk.js';
-import { scoreInstrument } from './strategy.js';
+import { scoreInstrument, STRATEGY_KEYS, DEFAULT_STRATEGY_SETTINGS, normalizeStrategySettings } from './strategy.js';
 import { kotakStatus, loginKotakNeo, getKotakQuotes, getKotakHistorical, getKotakInstrumentMaster, placeKotakOrder, placeKotakStopMarketOrder, getKotakOrderBook, getKotakTradeBook, cancelKotakOrder } from './kotakNeo.js';
 import { getConfiguredInstruments, normalizeKotakQuote, extractKotakQuoteRows } from './market.js';
 import { refreshKotakNseMaster, searchKotakNseMaster, refreshNiftyUniverses } from './instrumentMaster.js';
@@ -316,7 +316,8 @@ app.get('/api/signals', async (_req, res, next) => {
           }).filter(Boolean).sort((a, b) => a.epoch - b.epoch);
           const uniqueCandles = candles.filter((candle, index) => index === 0 || candle.epoch !== candles[index - 1].epoch).map(({ epoch, ...candle }) => candle);
           if (uniqueCandles.length < 50) return { symbol: instrument.symbol, side: 'NEUTRAL', score: 0, executable: false, label: 'INSUFFICIENT VALIDATED CANDLES', candleCount: uniqueCandles.length, reasons: [] };
-          const scored = scoreInstrument({ ...instrument, candles: uniqueCandles });
+          const strategySettings = normalizeStrategySettings(await readJson('strategy-settings.json', DEFAULT_STRATEGY_SETTINGS));
+          const scored = scoreInstrument({ ...instrument, candles: uniqueCandles }, strategySettings);
           return { ...scored, candleCount: uniqueCandles.length, timeframe: '5min', dataSource: 'KOTAK_NEO_HISTORICAL' };
         } catch (error) {
           failures.push({ symbol: instrument.symbol, error: error.message });
@@ -356,6 +357,7 @@ app.get('/api/trading/config', async (_req, res, next) => {
   try {
     const instruments = getConfiguredInstruments();
     const session = await readJson('trading-session.json', { running: false, mode: 'PAPER', universe: 'NIFTY50', stopLossPct: 1 });
+    const strategySettings = normalizeStrategySettings(await readJson('strategy-settings.json', DEFAULT_STRATEGY_SETTINGS));
     const counts = {
       NIFTY50: instruments.filter(item => item.universes.includes('NIFTY50')).length,
       NIFTY100: instruments.filter(item => item.universes.includes('NIFTY100')).length,
@@ -365,9 +367,24 @@ app.get('/api/trading/config', async (_req, res, next) => {
       { id: 'NIFTY50', label: 'NIFTY 50', count: counts.NIFTY50, available: counts.NIFTY50 > 0 },
       { id: 'NIFTY100', label: 'NIFTY 100', count: counts.NIFTY100, available: counts.NIFTY100 > 0 },
       { id: 'CUSTOM', label: 'Custom watchlist', count: counts.CUSTOM, available: counts.CUSTOM > 0 }
-    ], live: liveTradingStatus(), autoExecutionConfigured: process.env.KOTAK_NEO_AUTO_EXECUTION === 'true' });
+    ], live: liveTradingStatus(), autoExecutionConfigured: process.env.KOTAK_NEO_AUTO_EXECUTION === 'true', strategySettings, strategyOptions: STRATEGY_KEYS });
   } catch (e) { next(e); }
 });
+
+app.patch('/api/trading/strategies', async (req, res, next) => {
+  try {
+    const current = normalizeStrategySettings(await readJson('strategy-settings.json', DEFAULT_STRATEGY_SETTINGS));
+    const updates = req.body?.strategies;
+    if (!updates || typeof updates !== 'object' || Array.isArray(updates)) return res.status(400).json({ error: 'Provide a strategies object with boolean values.' });
+    for (const [key, value] of Object.entries(updates)) {
+      if (!STRATEGY_KEYS.includes(key) || typeof value !== 'boolean') return res.status(400).json({ error: `Invalid strategy setting: ${key}.` });
+      current[key] = value;
+    }
+    const saved = await writeJson('strategy-settings.json', current);
+    res.json({ strategySettings: saved, message: 'Strategy preferences saved. The next signal scan and automated entry cycle will use these settings.' });
+  } catch (e) { next(e); }
+});
+
 app.post('/api/trading/session/start', async (req, res, next) => {
   try {
     const mode = String(req.body?.mode || 'PAPER').toUpperCase();
