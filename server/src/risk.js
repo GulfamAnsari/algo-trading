@@ -22,6 +22,9 @@ const indiaDateKey = value => new Intl.DateTimeFormat('en-CA', {
 export function validatePaperOrder(order = {}, settings = {}, trades = [], openTrades = []) {
   const config = { ...DEFAULTS, ...settings };
   const errors = [];
+  for (const key of ['capital', 'riskPerTradePct', 'maxDailyLossPct', 'maxTradesPerDay', 'maxConcurrentPositions', 'minimumRiskReward']) {
+    if (!Number.isFinite(Number(config[key])) || Number(config[key]) <= 0) errors.push(`Invalid risk setting: ${key}.`);
+  }
   const entry = Number(order.entry), stopLoss = Number(order.stopLoss), target = Number(order.target);
   if (!String(order.symbol || '').trim()) errors.push('Symbol is required.');
   if (!['BUY', 'SELL'].includes(order.side)) errors.push('Side must be BUY or SELL.');
