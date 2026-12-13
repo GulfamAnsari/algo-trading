@@ -33,10 +33,10 @@ test('validates configured Neo symbols and rejects duplicates', () => {
   if (previous === undefined) delete process.env.KOTAK_NEO_INSTRUMENTS; else process.env.KOTAK_NEO_INSTRUMENTS = previous;
 });
 
-test('splits quote requests into batches of at most 100 instruments', () => {
+test('splits quote requests into batches of at most 50 instruments', () => {
   const instruments = Array.from({ length: 237 }, (_, index) => `nse_cm|${index + 1}`);
   const batches = chunkKotakQuoteInstruments(instruments);
-  assert.deepEqual(batches.map(batch => batch.length), [100, 100, 37]);
+  assert.deepEqual(batches.map(batch => batch.length), [50, 50, 50, 50, 37]);
   assert.deepEqual(batches.flat(), instruments);
-  assert.throws(() => chunkKotakQuoteInstruments(instruments, 101), /between 1 and 100/);
+  assert.throws(() => chunkKotakQuoteInstruments(instruments, 51), /between 1 and 50/);
 });
