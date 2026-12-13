@@ -1,11 +1,19 @@
-const DEFAULTS = {
+export const DEFAULT_RISK_SETTINGS = Object.freeze({
   capital: 75000,
   riskPerTradePct: 0.5,
   maxDailyLossPct: 1.5,
   maxTradesPerDay: 3,
   maxConcurrentPositions: 2,
-  minimumRiskReward: 1.5
-};
+  minimumRiskReward: 1.5,
+  minSignalScore: 80,
+  minVolumeMultiplier: 1,
+  targetRiskReward: 1.5,
+  cooldownMinutes: 15,
+  allowLong: true,
+  allowShort: true
+});
+
+const DEFAULTS = DEFAULT_RISK_SETTINGS;
 
 const indiaDateKey = value => new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
@@ -21,9 +29,6 @@ export function validatePaperOrder(order = {}, settings = {}, trades = [], openT
   if (order.side === 'BUY' && !(stopLoss < entry && target > entry)) errors.push('For BUY, stop-loss must be below entry and target above entry.');
   if (order.side === 'SELL' && !(target < entry && stopLoss > entry)) errors.push('For SELL, target must be below entry and stop-loss above entry.');
 
-  for (const key of Object.keys(DEFAULTS)) {
-    if (!Number.isFinite(Number(config[key])) || Number(config[key]) <= 0) errors.push(`Invalid risk setting: ${key}.`);
-  }
   const riskPerShare = Math.abs(entry - stopLoss);
   const rewardPerShare = Math.abs(target - entry);
   const rr = riskPerShare > 0 ? rewardPerShare / riskPerShare : 0;
