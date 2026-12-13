@@ -249,6 +249,11 @@ export default function App() {
   const analyticsSorted = [...analyticsClosed].sort((a,b)=>Date.parse(a.closedAt||a.createdAt)-Date.parse(b.closedAt||b.createdAt));
   let equity=0, peak=0, maxDrawdown=0;
   analyticsSorted.forEach(t=>{equity+=Number(t.pnl||0); peak=Math.max(peak,equity); maxDrawdown=Math.max(maxDrawdown,peak-equity);});
+  const dailyPerformanceMap = new Map();
+  analyticsClosed.forEach(t=>{const key=new Date(t.closedAt||t.createdAt).toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'}); dailyPerformanceMap.set(key,(dailyPerformanceMap.get(key)||0)+Number(t.pnl||0));});
+  const dailyPerformance = [...dailyPerformanceMap.entries()].sort((a,b)=>b[0].localeCompare(a[0])).slice(0,14);
+  const openPnlFor = t => { const q=marketBySymbol.get(t.symbol); return q?.tradableForSignals ? Number(((t.side==='BUY'?q.ltp-t.entry:t.entry-q.ltp)*t.quantity).toFixed(2)) : null; };
+
   const sortedInstruments = [...(market?.instruments || [])].sort((a,b)=>{
     const get = item => stockSort.key === 'symbol' ? item.symbol : stockSort.key === 'ltp' ? Number(item.quote?.ltp ?? -Infinity) : stockSort.key === 'volume' ? Number(item.quote?.volume ?? -Infinity) : Number(item.quote?.changePercent ?? -Infinity);
     const av=get(a), bv=get(b); const compare=typeof av==='string'?av.localeCompare(bv):av-bv;
@@ -382,7 +387,7 @@ export default function App() {
       <section className="lower-grid">
         <section className="panel positions-panel" id="positions">
           <div className="panel-heading"><div><span className="eyebrow">PAPER LEDGER</span><h2>Open positions</h2><p>{openTrades.length} open paper positions · {trades.length} total trades</p></div><span className="tag green">SIMULATED</span></div>
-          <div className="table-wrap"><table><thead><tr><th>SYMBOL</th><th>SIDE</th><th>ENTRY</th><th>QTY</th><th>STOP</th><th>TARGET</th><th>P&amp;L</th></tr></thead><tbody>{openTrades.slice(0,12).map(t=><tr key={t.id}><td><b>{t.symbol}</b></td><td>{t.side}</td><td>₹{money(t.entry)}</td><td>{t.quantity}</td><td>₹{money(t.stopLoss)}</td><td>₹{money(t.target)}</td><td className={Number(t.pnl)>=0?'positive':'negative'}>{t.pnl == null ? '—' : '₹'+money(t.pnl)}</td></tr>)}</tbody></table></div>
+          <div className="table-wrap"><table><thead><tr><th>SYMBOL</th><th>SIDE</th><th>ENTRY</th><th>QTY</th><th>STOP</th><th>TARGET</th><th>P&amp;L</th></tr></thead><tbody>{openTrades.slice(0,12).map(t=><tr key={t.id}><td><b>{t.symbol}</b></td><td>{t.side}</td><td>₹{money(t.entry)}</td><td>{t.quantity}</td><td>₹{money(t.stopLoss)}</td><td>₹{money(t.target)}</td><td className={(openPnlFor(t) ?? 0)>=0?'positive':'negative'}>{openPnlFor(t)==null?'—':'₹'+money(openPnlFor(t))}</td></tr>)}</tbody></table></div>
           {!trades.length && <div className="empty-state compact-empty"><b>No paper trades yet</b><span>Start paper trading to populate positions. Live broker positions are not shown in this ledger.</span></div>}
           <p className="form-hint">Paper ledger P&amp;L is simulated and is not broker-reconciled.</p>
         </section>
@@ -399,6 +404,8 @@ export default function App() {
             <div><small>OPEN POSITIONS</small><b>{analyticsOpen.length}</b></div>
           </div>
           <div className="analytics-table-wrap"><table><thead><tr><th>DATE</th><th>SYMBOL</th><th>SIDE</th><th>ENTRY</th><th>EXIT</th><th>QTY</th><th>REALIZED P&amp;L</th><th>EXIT REASON</th></tr></thead><tbody>{analyticsClosed.slice().sort((a,b)=>Date.parse(b.closedAt||b.createdAt)-Date.parse(a.closedAt||a.createdAt)).map(t=><tr key={t.id}><td>{dateTime(t.closedAt||t.createdAt)}</td><td>{t.symbol}</td><td>{t.side}</td><td>₹{money(t.entry)}</td><td>₹{money(t.exit)}</td><td>{t.quantity}</td><td className={Number(t.pnl)>=0?'positive':'negative'}>₹{money(t.pnl)}</td><td>{t.exitReason||'MANUAL'}</td></tr>)}</tbody></table>{!analyticsClosed.length&&<div className="empty-state compact-empty">No closed trades in this date range yet.</div>}</div>
+          <div className="market-subheading"><b>Daily realized P&amp;L</b><span>Up to 14 recent trading days in selected range</span></div>
+          <div className="analytics-table-wrap"><table><thead><tr><th>TRADING DATE</th><th>CLOSED TRADES</th><th>NET P&amp;L</th></tr></thead><tbody>{dailyPerformance.map(([day,value])=><tr key={day}><td>{day}</td><td>{analyticsClosed.filter(t=>new Date(t.closedAt||t.createdAt).toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'})===day).length}</td><td className={value>=0?'positive':'negative'}>₹{money(value)}</td></tr>)}</tbody></table>{!dailyPerformance.length&&<div className="empty-state compact-empty">Daily results will appear after trades are closed.</div>}</div>
 
         </section>
       </section>
