@@ -37,3 +37,13 @@ test('strategy switches independently affect scoring and require at least three 
   assert.equal(disabledAll.label, 'ALL STRATEGIES DISABLED');
   assert.equal(disabledAll.executable, false);
 });
+
+
+test('includes relative volume in scored strategy output', () => {
+  const candles = Array.from({ length: 80 }, (_, i) => {
+    const close = 100 + i * 0.35 + Math.sin(i / 3) * 0.12;
+    return { time: new Date(Date.UTC(2026, 0, 1, 9, i * 5)).toISOString(), open: close - 0.08, high: close + 0.25, low: close - 0.2, close, volume: 5000 + i * 20 };
+  });
+  const result = scoreInstrument({ symbol: 'TEST', candles });
+  assert.ok(result.volumeRatio > 0);
+});
