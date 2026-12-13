@@ -266,6 +266,7 @@ export default function App() {
       <div className="brand"><div className="brand-mark stockmunch-mark">↗</div><div><b>Stock<span>Munch</span></b><small>ALGO TRADING</small></div></div>
       <div className="workspace-label">TRADING WORKSPACE</div>
       <nav>
+        <a className="nav-item" href="#getting-started"><span>ⓘ</span> Getting started</a>
         <a className="nav-item active" href="#automated-trading"><span>▦</span> Dashboard</a>
         <a className="nav-item" href="#automated-trading"><span>⚙</span> Trading setup</a>
         <a className="nav-item" href="#market-monitor"><span>◉</span> Strategy & signals</a>
@@ -288,6 +289,21 @@ export default function App() {
         </form>
         <p className="form-hint">Never share your TOTP, MPIN, API token or session token. Re-authentication is required after a server restart.</p>
       </section>}
+      <section className="panel guide-panel" id="getting-started">
+        <div className="panel-heading"><div><span className="eyebrow">NEW TRADER GUIDE</span><h2>Start trading in 6 steps</h2><p>Follow this checklist the first time you use the workbench. Start with paper trading; live orders are a separate, higher-risk setup.</p></div><span className="tag">QUICK START</span></div>
+        <div className="guide-grid">
+          <article className="guide-step"><span className="guide-number">01</span><div><b>Configure the server</b><p>In your local project, copy <code>.env.example</code> to <code>.env</code>, add your Kotak Neo API configuration and configure valid NSE instruments using exact pSymbol values from the Kotak scrip master. Never commit credentials.</p></div></article>
+          <article className="guide-step"><span className="guide-number">02</span><div><b>Start the application</b><p>Run <code>npm install</code> and <code>npm run dev</code> from the project root. Keep the Node API server running while using the dashboard.</p></div></article>
+          <article className="guide-step"><span className="guide-number">03</span><div><b>Connect Kotak Neo</b><p>Use your current 6-digit TOTP and MPIN in the connection panel. Credentials are sent to your backend; never paste them into chat or share them. Re-authenticate after a server restart.</p></div></article>
+          <article className="guide-step"><span className="guide-number">04</span><div><b>Load your stock universe</b><p>Choose <b>Refresh stock universe</b> to sync official NIFTY 50 / NIFTY 100 constituents and map them to Kotak instruments. Only successfully mapped instruments can be scanned. Custom watchlists need valid configured instruments.</p></div></article>
+          <article className="guide-step"><span className="guide-number">05</span><div><b>Review risk and strategy settings</b><p>Keep <b>Paper trading</b> selected. Set capital, risk per trade, daily loss limit, trade limits and stop-loss distance. Save your parameters and review enabled technical strategies before starting.</p></div></article>
+          <article className="guide-step"><span className="guide-number">06</span><div><b>Start paper trading</b><p>In Trading control center, select your universe and click <b>Start paper trading</b>. The server scans every 5 minutes during market hours (weekdays, 09:20–15:00 IST), and only simulates entries when signal, quote-quality and risk checks pass.</p></div></article>
+        </div>
+        <div className="guide-callout"><b>What to expect:</b> Starting the strategy does not guarantee a trade. “NO ORDER” is normal when no setup passes the filters. Monitor the runner reason, positions, trade history and analytics. Paper fills are simulations using Kotak market data, not broker executions.</div>
+        <div className="guide-actions"><a className="primary-button" href="#automated-trading">Go to trading controls ↓</a><a className="guide-secondary-link" href="#advanced-settings">View advanced setup</a></div>
+        <div className="guide-live-warning"><b>Live trading is not the beginner path.</b> It can submit real MIS orders and cause financial losses. Do not enable live server flags or arm live execution until paper results, order reconciliation, protective exits and operational recovery have been independently tested. The current implementation is not a guarantee of production-safe execution.</div>
+      </section>
+
       <section className="stats-grid dashboard-stats hero-stats">
         <Stat label="REALIZED PAPER P&L" value={'₹' + money(pnl)} detail={closedTrades.length + ' closed trades'} />
         <Stat label="TODAY’S PAPER P&L" value={'₹' + money(closedTrades.filter(t => new Date(t.closedAt || t.updatedAt || t.createdAt || 0).toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'}) === new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'})).reduce((sum,t)=>sum+Number(t.pnl||0),0))} detail="Closed today · paper ledger" />
