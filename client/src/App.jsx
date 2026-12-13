@@ -41,6 +41,7 @@ export default function App() {
   const [strategyMessage, setStrategyMessage] = useState('');
   const [strategyToggleBusy, setStrategyToggleBusy] = useState('');
   const lastSignalFetchRef = useRef(0);
+  const tradingSettingsLoadedRef = useRef(false);
   const [universeBusy, setUniverseBusy] = useState(false);
   const [chartSymbol, setChartSymbol] = useState('');
   const [chartInterval, setChartInterval] = useState('5min');
@@ -53,7 +54,7 @@ export default function App() {
     try {
       const s = await api.kotakStatus();
       setStatus(s);
-      try { const config = await api.tradingConfig(); setTradingConfig(config); if (config.tradingSettings) setTradingSettings(config.tradingSettings); setSelectedUniverse(current => current || (config.session?.running ? config.session.universe : config.universes?.find(item => item.available)?.id) || 'CUSTOM'); if (config.session?.running) { setTradingMode(config.session.mode); setStopLossPct(String(config.session.stopLossPct)); } } catch (configError) { console.warn('Trading configuration unavailable:', configError.message); }
+      try { const config = await api.tradingConfig(); setTradingConfig(config); if (config.tradingSettings && !tradingSettingsLoadedRef.current) { setTradingSettings(config.tradingSettings); tradingSettingsLoadedRef.current = true; } setSelectedUniverse(current => current || (config.session?.running ? config.session.universe : config.universes?.find(item => item.available)?.id) || 'CUSTOM'); if (config.session?.running) { setTradingMode(config.session.mode); setStopLossPct(String(config.session.stopLossPct)); } } catch (configError) { console.warn('Trading configuration unavailable:', configError.message); }
       const t = await api.trades();
       setTrades(t);
       if (s.authenticated) {
@@ -151,6 +152,7 @@ export default function App() {
     try {
       const saved = await api.updateSettings(tradingSettings);
       setTradingSettings(saved);
+      tradingSettingsLoadedRef.current = true;
       setTradingConfig(current => ({ ...current, tradingSettings: saved }));
       setSettingsMessage('Trading parameters saved. The running paper strategy reads risk and entry filters on its next scan.');
     } catch (e) { setSettingsMessage(e.message); }
@@ -301,7 +303,7 @@ export default function App() {
           </select><small>Choose NIFTY 50, NIFTY 100 or your custom configured watchlist.</small></div>
           <div className="strategy-field"><label htmlFor="stop-pct">Stop-loss distance</label><div className="percent-input"><input id="stop-pct" type="number" min="0.1" max="5" step="0.1" value={stopLossPct} onChange={e => setStopLossPct(e.target.value)} disabled={!!tradingConfig?.session?.running}/><span>%</span></div><small>Strategy target is calculated at 1.5× stop distance.</small></div>
         </div>
-        <div className="parameter-heading"><div><b>Strategy & risk parameters</b><span>These values control position sizing, trade frequency and signal quality.</span></div><button type="button" className="sync-universe-button" onClick={saveTradingSettings} disabled={settingsBusy || !!tradingConfig?.session?.running}>{settingsBusy?'Saving…':'Save parameters'}</button></div>
+        <div className="parameter-heading"><div><b>Strategy & risk parameters</b><span>These values control position sizing, trade frequency and signal quality.</span></div><button type="button" className="sync-universe-button" onClick={saveTradingSettings} disabled={settingsBusy}>{settingsBusy?'Saving…':'Save parameters'}</button></div>
         <div className="parameter-grid">
           <label>Trading capital (₹)<input type="number" min="1000" step="1000" value={tradingSettings.capital} onChange={e=>updateTradingSetting('capital',Number(e.target.value))}/><small>Caps position value and determines the rupee risk budget.</small></label>
           <label>Risk per trade (%)<input type="number" min="0.1" max="2" step="0.1" value={tradingSettings.riskPerTradePct} onChange={e=>updateTradingSetting('riskPerTradePct',Number(e.target.value))}/><small>Limits planned loss if the stop is hit; quantity is sized from this.</small></label>
