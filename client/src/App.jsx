@@ -304,7 +304,7 @@ export default function App() {
             const enabled = tradingConfig?.strategySettings?.[key] !== false;
             return <div className="strategy-toggle-card" key={key}>
               <div><b>{label}</b><small>{description}</small></div>
-              <button type="button" role="switch" aria-checked={enabled} aria-label={'Toggle '+label} className={'strategy-switch '+(enabled?'on':'')} onClick={() => toggleStrategy(key,!enabled)} disabled={strategyToggleBusy === key}><span/></button>
+              <button type="button" role="switch" aria-checked={enabled} aria-label={'Toggle '+label} className={'strategy-switch '+(enabled?'on':'')} onClick={() => toggleStrategy(key,!enabled)} disabled={!!strategyToggleBusy}><span/></button>
             </div>;
           })}
         </div>
