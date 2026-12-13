@@ -20,3 +20,16 @@ test('enforces max concurrent positions', () => {
   const result = validatePaperOrder({ symbol: 'ABC', side: 'BUY', entry: 100, stopLoss: 98, target: 104 }, {}, [], [{ status: 'OPEN' }, { status: 'OPEN' }]);
   assert.ok(result.errors.some(error => error.includes('Maximum concurrent')));
 });
+
+
+test('supports custom position sizing and loss limits', () => {
+  const result = validatePaperOrder(
+    { symbol: 'ABC', side: 'BUY', entry: 100, stopLoss: 98, target: 104 },
+    { capital: 50000, riskPerTradePct: 1, maxDailyLossPct: 2, maxTradesPerDay: 4, maxConcurrentPositions: 3, minimumRiskReward: 1.5 },
+    [],
+    []
+  );
+  assert.equal(result.valid, true);
+  assert.equal(result.riskBudget, 500);
+  assert.equal(result.quantity, 250);
+});
