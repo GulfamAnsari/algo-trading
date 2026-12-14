@@ -12,6 +12,7 @@ import { getConfiguredInstruments, normalizeKotakQuote, extractKotakQuoteRows } 
 import { refreshKotakNseMaster, searchKotakNseMaster, refreshNiftyUniverses } from './instrumentMaster.js';
 import { armLiveTrading, disarmLiveTrading, liveTradingStatus, requireLiveTradingArmed } from './liveGate.js';
 import { createHistoricalDataLoader } from './historicalData.js';
+import { getAiIntelligence, getAiHealth } from './aiClient.js';
 
 const parseCandleEpoch = value => {
   if (typeof value === 'number' || /^\d+(\.\d+)?$/.test(String(value ?? '').trim())) {
@@ -73,6 +74,7 @@ app.use(express.json({ limit: '64kb' }));
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, app: 'algo-trading-workbench', marketDataMode: 'KOTAK_NEO_ONLY', tradingMode: liveTradingStatus().armed ? 'LIVE_ARMED' : 'PAPER_ONLY', liveTrading: liveTradingStatus() }));
 app.get('/api/live/status', (_req, res) => res.json(liveTradingStatus()));
+app.get('/api/ai/status', async (_req, res) => res.json(await getAiHealth()));
 app.post('/api/live/arm', (req, res) => {
   try { res.json(armLiveTrading(req.body?.confirmation)); } catch (e) { res.status(403).json({ error: e.message }); }
 });
@@ -386,7 +388,9 @@ app.get('/api/signals', async (_req, res, next) => {
           const candles15m = aggregateCandles(uniqueCandles, 15);
           const candles1h = aggregateCandles(uniqueCandles, 60);
           const scored = evaluateTechnicalSetup({ instrument, candles5m: uniqueCandles, candles15m, candles1h, marketRegime, marketReferenceCloses: marketRegime.referenceCloses || [], minScore: minSignalScore });
-          return { ...scored, candleCount: uniqueCandles.length, timeframeCounts: { '5m': uniqueCandles.length, '15m': candles15m.length, '1h': candles1h.length }, diagnostics, timeframe: '5min', dataSource: 'KOTAK_NEO_HISTORICAL' };
+          // AI is shadow-only and cannot change technical eligibility or order decisions.
+          const ai = await getAiIntelligence({ symbol: instrument.symbol, candles: uniqueCandles.slice(-250), technicalScore: scored.score, side: scored.side, marketRegime: marketRegime.regime });
+          return { ...scored, ai, candleCount: uniqueCandles.length, timeframeCounts: { '5m': uniqueCandles.length, '15m': candles15m.length, '1h': candles1h.length }, diagnostics, timeframe: '5min', dataSource: 'KOTAK_NEO_HISTORICAL' };
         } catch (error) {
           failures.push({ symbol: instrument.symbol, error: error.message });
           return { symbol: instrument.symbol, side: 'NEUTRAL', score: 0, executable: false, label: 'DATA UNAVAILABLE', dataError: error.message, rejectionReasons: [`Historical data error: ${error.message}`], reasons: [] };
