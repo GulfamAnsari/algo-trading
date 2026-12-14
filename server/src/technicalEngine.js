@@ -1,6 +1,6 @@
 import { calculateIndicators, rsi as calculateRsi, ema as calculateEma, sma as calculateSma } from './indicators.js';
 
-export const TECHNICAL_ENGINE_VERSION = '2.0.0';
+export const TECHNICAL_ENGINE_VERSION = '2.1.0';
 export const TECHNICAL_TIMEFRAMES = Object.freeze(['5m', '15m', '1h']);
 const mean = values => values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
 const last = values => values.length ? values.at(-1) : null;
@@ -180,12 +180,28 @@ function openingRange(candles) {
   return { status: 'AVAILABLE', high, low, breakout: close > high ? 'BULLISH' : close < low ? 'BEARISH' : 'NONE' };
 }
 function timeframeSnapshot(candles) {
-  if (!Array.isArray(candles) || candles.length < 50) return { status: 'INSUFFICIENT_DATA', candleCount: candles?.length || 0, trend: 'UNAVAILABLE' };
+  if (!Array.isArray(candles) || candles.length < 50) return { status: 'INSUFFICIENT_DATA', candleCount: candles?.length || 0, trend: 'UNAVAILABLE', emaAlignment: 'UNAVAILABLE', supertrend: { value: null, direction: 'UNAVAILABLE' }, directionalIndex: 'UNAVAILABLE' };
   const indicators = calculateIndicators(candles);
-  const e9 = indicators.ema?.[9], e20 = indicators.ema?.[20], e50 = indicators.ema?.[50];
-  const close = indicators.price;
+  const ema = indicators.ema || {};
+  const close = Number(indicators.price);
+  const e9 = ema[9], e20 = ema[20], e50 = ema[50];
   const trend = [e9, e20, e50, close].every(finite) ? close > e9 && e9 > e20 && e20 > e50 ? 'BULLISH' : close < e9 && e9 < e20 && e20 < e50 ? 'BEARISH' : 'MIXED' : 'UNAVAILABLE';
-  return { status: 'AVAILABLE', candleCount: candles.length, trend, price: close, ema9: e9, ema20: e20, ema50: e50, ema100: indicators.ema?.[100] ?? null, ema200: indicators.ema?.[200] ?? null, rsi14: indicators.rsi14, macdHistogram: indicators.macd?.histogram, adx14: indicators.adx14, supertrend: supertrend(candles) };
+  const bullishChecks = [close > e9, e9 > e20, e20 > e50, ...(finite(ema[100]) ? [e50 > ema[100]] : []), ...(finite(ema[200]) && finite(ema[100]) ? [ema[100] > ema[200]] : [])];
+  const bearishChecks = [close < e9, e9 < e20, e20 < e50, ...(finite(ema[100]) ? [e50 < ema[100]] : []), ...(finite(ema[200]) && finite(ema[100]) ? [ema[100] < ema[200]] : [])];
+  const emaBullishRatio = bullishChecks.filter(Boolean).length / bullishChecks.length;
+  const emaBearishRatio = bearishChecks.filter(Boolean).length / bearishChecks.length;
+  const st = supertrend(candles);
+  const plusDI = numberOrNull(indicators.plusDI14), minusDI = numberOrNull(indicators.minusDI14), adx = numberOrNull(indicators.adx14);
+  const directionalIndex = plusDI == null || minusDI == null ? 'UNAVAILABLE' : plusDI > minusDI ? 'BULLISH' : minusDI > plusDI ? 'BEARISH' : 'NEUTRAL';
+  return {
+    status: 'AVAILABLE', candleCount: candles.length, trend, price: close,
+    ema9: e9 ?? null, ema20: e20 ?? null, ema50: e50 ?? null, ema100: ema[100] ?? null, ema200: ema[200] ?? null,
+    emaAlignment: trend, emaAvailablePeriods: [9, 20, 50, 100, 200].filter(period => finite(ema[period])),
+    emaBullishRatio, emaBearishRatio, rsi14: indicators.rsi14,
+    macdHistogram: indicators.macd?.histogram, adx14: adx, plusDI14: plusDI, minusDI14: minusDI,
+    directionalIndex, supertrend: st,
+    trendComponents: { emaBullishRatio, emaBearishRatio, supertrend: st.direction, directionalIndex, adxStrength: adx == null ? 'UNAVAILABLE' : adx >= 20 ? 'TRENDING' : 'WEAK' }
+  };
 }
 
 export function evaluateTechnicalSetup({ instrument = {}, candles5m = [], candles15m = [], candles1h = [], marketRegime = null, marketReferenceCloses = [], minScore = 80 } = {}) {
@@ -247,8 +263,18 @@ export function evaluateTechnicalSetup({ instrument = {}, candles5m = [], candle
   };
   const category = (name, weight, long, short) => ({ name, weight, long: Math.round(long * 100) / 100, short: Math.round(short * 100) / 100 });
   const categories = [];
-  const trendLong = (trend5.trend === 'BULLISH' ? 8 : 0) + (trend15.trend === 'BULLISH' ? 7 : 0) + (trend1h.trend === 'BULLISH' ? 5 : 0);
-  const trendShort = (trend5.trend === 'BEARISH' ? 8 : 0) + (trend15.trend === 'BEARISH' ? 7 : 0) + (trend1h.trend === 'BEARISH' ? 5 : 0);
+  // Full trend stack: available EMA alignment (55%), Supertrend (25%) and ADX-confirmed DI (20%).
+  // Existing timeframe weights are preserved: 5m=8, 15m=7, 1h=5 (20 total).
+  const trendContribution = (snapshot, weight, direction) => {
+    if (snapshot.status !== 'AVAILABLE') return 0;
+    const emaRatio = direction === 'LONG' ? snapshot.emaBullishRatio : snapshot.emaBearishRatio;
+    const emaPoints = (emaRatio || 0) * weight * 0.55;
+    const supertrendPoints = snapshot.supertrend?.direction === (direction === 'LONG' ? 'BULLISH' : 'BEARISH') ? weight * 0.25 : 0;
+    const diAligned = snapshot.adx14 != null && snapshot.adx14 >= 20 && snapshot.directionalIndex === (direction === 'LONG' ? 'BULLISH' : 'BEARISH');
+    return emaPoints + supertrendPoints + (diAligned ? weight * 0.20 : 0);
+  };
+  const trendLong = trendContribution(trend5, 8, 'LONG') + trendContribution(trend15, 7, 'LONG') + trendContribution(trend1h, 5, 'LONG');
+  const trendShort = trendContribution(trend5, 8, 'SHORT') + trendContribution(trend15, 7, 'SHORT') + trendContribution(trend1h, 5, 'SHORT');
   categories.push(category('Trend structure', 20, trendLong, trendShort));
   const momentumLong = (rsi14 >= 52 && rsi14 <= 70 ? 5 : 0) + (macdHistogram > 0 ? 5 : 0) + (stoch.k != null && stoch.k > stoch.d && stoch.k < 85 ? 2 : 0) + (roc10 > 0 ? 3 : 0);
   const momentumShort = (rsi14 <= 48 && rsi14 >= 30 ? 5 : 0) + (macdHistogram < 0 ? 5 : 0) + (stoch.k != null && stoch.k < stoch.d && stoch.k > 15 ? 2 : 0) + (roc10 < 0 ? 3 : 0);
@@ -263,8 +289,8 @@ export function evaluateTechnicalSetup({ instrument = {}, candles5m = [], candle
   const priceLong = (orb.breakout === 'BULLISH' ? 6 : 0) + (higherHighs && higherLows ? 4 : 0) + ((closeLocation >= 0.7 && bodyRatio >= 0.35) || latestPattern === 'BULLISH_ENGULFING' || latestPattern === 'HAMMER' ? 3 : 0) + ((priorChannelHigh != null && price > priorChannelHigh) || (previousDay.high != null && price > previousDay.high) ? 2 : 0);
   const priceShort = (orb.breakout === 'BEARISH' ? 6 : 0) + (lowerHighs && lowerLows ? 4 : 0) + ((closeLocation <= 0.3 && bodyRatio >= 0.35) || latestPattern === 'BEARISH_ENGULFING' || latestPattern === 'SHOOTING_STAR' ? 3 : 0) + ((priorChannelLow != null && price < priorChannelLow) || (previousDay.low != null && price < previousDay.low) ? 2 : 0);
   categories.push(category('Price action and breakout', 15, priceLong, priceShort));
-  const volatilityLong = (adx14 >= 20 && base.plusDI14 > base.minusDI14 ? 5 : 0) + (atrPct >= 0.15 && atrPct <= 2.5 ? 3 : 0) + (bbBandwidthPct > 0.25 ? 2 : 0);
-  const volatilityShort = (adx14 >= 20 && base.minusDI14 > base.plusDI14 ? 5 : 0) + (atrPct >= 0.15 && atrPct <= 2.5 ? 3 : 0) + (bbBandwidthPct > 0.25 ? 2 : 0);
+  const volatilityLong = (adx14 >= 20 ? 5 : 0) + (atrPct >= 0.15 && atrPct <= 2.5 ? 3 : 0) + (bbBandwidthPct > 0.25 ? 2 : 0);
+  const volatilityShort = (adx14 >= 20 ? 5 : 0) + (atrPct >= 0.15 && atrPct <= 2.5 ? 3 : 0) + (bbBandwidthPct > 0.25 ? 2 : 0);
   categories.push(category('Volatility and trend quality', 10, volatilityLong, volatilityShort));
   const entryLong = (vwapDistanceAtr != null && vwapDistanceAtr >= -0.25 && vwapDistanceAtr <= 1.5 ? 5 : 0) + (vwapSlopePct > 0 ? 3 : 0) + (closeLocation >= 0.65 ? 2 : 0);
   const entryShort = (vwapDistanceAtr != null && vwapDistanceAtr <= 0.25 && vwapDistanceAtr >= -1.5 ? 5 : 0) + (vwapSlopePct < 0 ? 3 : 0) + (closeLocation <= 0.35 ? 2 : 0);

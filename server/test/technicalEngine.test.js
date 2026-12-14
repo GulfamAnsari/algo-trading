@@ -45,6 +45,18 @@ test('technical engine returns explainable multi-timeframe diagnostics and bound
   assert.ok(result.technicalAnalysis.timeframes['15m'].trend);
   assert.ok(result.technicalAnalysis.timeframes['1h'].trend);
   assert.ok(result.technicalAnalysis.metrics.atr14 > 0);
+  for (const timeframe of ['5m', '15m', '1h']) {
+    const snapshot = result.technicalAnalysis.timeframes[timeframe];
+    assert.ok(snapshot.ema9 != null && snapshot.ema20 != null && snapshot.ema50 != null);
+    assert.ok(snapshot.supertrend?.direction === 'BULLISH' || snapshot.supertrend?.direction === 'BEARISH');
+    assert.ok(snapshot.plusDI14 != null && snapshot.minusDI14 != null);
+    assert.ok(snapshot.emaBullishRatio >= 0 && snapshot.emaBullishRatio <= 1);
+    assert.ok(snapshot.emaBearishRatio >= 0 && snapshot.emaBearishRatio <= 1);
+  }
+  const trendCategory = result.technicalAnalysis.categories.find(item => item.name === 'Trend structure');
+  assert.ok(trendCategory);
+  assert.ok(trendCategory.long <= 20 && trendCategory.short <= 20);
+
   assert.ok(Array.isArray(result.technicalAnalysis.categories));
 });
 
