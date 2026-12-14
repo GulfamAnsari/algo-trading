@@ -365,3 +365,12 @@ footer{border-top-color:#1d2c40}
 .perfect-score-summary b{font:700 10px 'DM Mono';white-space:nowrap;color:#8ff5ce}
 .perfect-score-summary span{font-size:10px;color:#a9c9bd}
 @media(max-width:650px){.perfect-score-summary{align-items:flex-start;flex-direction:column;gap:5px}}
+
+
+/* Scanner rejection and market-gate explanations */
+.scanner-reason-cell{min-width:250px;max-width:390px;white-space:normal!important;color:var(--muted,#9aa8b8);font-size:10px;line-height:1.5}
+.scanner-reason-line{padding:2px 0;overflow-wrap:anywhere}
+.scanner-market-cell{min-width:190px;max-width:280px;white-space:normal!important}
+.scanner-market-cell>b{display:block;font:700 9px 'DM Mono';letter-spacing:.3px}
+.scanner-market-cell>span{display:block;margin-top:4px;color:var(--muted,#9aa8b8);font-size:10px;line-height:1.45;white-space:normal}
+.scanner-status{font:700 9px 'DM Mono';letter-spacing:.3px}
