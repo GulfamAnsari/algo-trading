@@ -47,5 +47,6 @@ export const api = {
   },
   createOrder: payload => request('/api/paper/orders', { method: 'POST', body: JSON.stringify(payload) }),
   monitorPaper: () => request('/api/paper/monitor', { method: 'POST' }),
-  closeTrade: (id, exitPrice) => request('/api/paper/trades/' + encodeURIComponent(id) + '/close', { method: 'POST', body: JSON.stringify({ exitPrice }) })
+  closeTrade: id => request('/api/paper/trades/' + encodeURIComponent(id) + '/close', { method: 'POST' }),
+  closeAllTrades: () => request('/api/paper/trades/close-all', { method: 'POST' })
 };
