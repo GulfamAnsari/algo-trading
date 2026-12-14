@@ -70,8 +70,8 @@ export function scoreInstrument(instrument = {}, strategySettings = DEFAULT_STRA
     // Compare the latest completed bar with the 20 bars before it; including the
     // current bar in its own average suppresses the ratio and hides real activity.
     volumeRatio: (() => {
-      const previousVolumes = candles.slice(-21, -1).map(candle => Number(candle.volume)).filter(Number.isFinite);
-      const average = previousVolumes.length === 20 ? previousVolumes.reduce((total, value) => total + value, 0) / 20 : 0;
+      const previousVolumes = candles.slice(-21, -1).map(candle => Number(candle.volume));
+      const average = previousVolumes.length === 20 && previousVolumes.every(Number.isFinite) ? previousVolumes.reduce((total, value) => total + value, 0) / 20 : 0;
       return average > 0 ? Number((Number(candles.at(-1)?.volume) / average).toFixed(2)) : null;
     })(),
     executable: enabledCount >= 3 && side !== 'NEUTRAL' && score >= Number(minSignalScore),
