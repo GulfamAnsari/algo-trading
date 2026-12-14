@@ -67,7 +67,13 @@ export function scoreInstrument(instrument = {}, strategySettings = DEFAULT_STRA
     riskReward: Number((2 / 1.2).toFixed(2)),
     reasons: side === 'NEUTRAL' ? [] : reasons[side],
     indicators: { rsi14: indicators.rsi14, adx14: indicators.adx14, vwap: indicators.vwap },
-    volumeRatio: indicators.volumeSma20 > 0 ? Number((indicators.volume / indicators.volumeSma20).toFixed(2)) : null,
+    // Compare the latest completed bar with the 20 bars before it; including the
+    // current bar in its own average suppresses the ratio and hides real activity.
+    volumeRatio: (() => {
+      const previousVolumes = candles.slice(-21, -1).map(candle => Number(candle.volume)).filter(Number.isFinite);
+      const average = previousVolumes.length === 20 ? previousVolumes.reduce((total, value) => total + value, 0) / 20 : 0;
+      return average > 0 ? Number((Number(candles.at(-1)?.volume) / average).toFixed(2)) : null;
+    })(),
     executable: enabledCount >= 3 && side !== 'NEUTRAL' && score >= Number(minSignalScore),
     enabledStrategies: STRATEGY_KEYS.filter(key => enabled[key]),
     disclaimer: 'Rule-based technical ranking only. A score is not a probability or executable instruction. Validate live quote, candle close, liquidity, market regime and risk limits.'
