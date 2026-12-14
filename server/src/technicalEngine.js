@@ -130,6 +130,44 @@ function vwapSeries(candles) {
     return volume > 0 ? pv / volume : null;
   });
 }
+function previousDayLevels(candles) {
+  const day = istParts(candles.at(-1)?.time)?.day;
+  const sessions = new Map();
+  for (const candle of candles) {
+    const key = istParts(candle.time)?.day;
+    if (!key) continue;
+    if (!sessions.has(key)) sessions.set(key, { high: -Infinity, low: Infinity });
+    const row = sessions.get(key);
+    row.high = Math.max(row.high, candle.high);
+    row.low = Math.min(row.low, candle.low);
+  }
+  const priorDays = [...sessions.keys()].filter(key => key < day).sort();
+  const prior = priorDays.at(-1) ? sessions.get(priorDays.at(-1)) : null;
+  return prior ? { high: prior.high, low: prior.low, date: priorDays.at(-1) } : { high: null, low: null, date: null };
+}
+function candlePattern(current, previous) {
+  if (!current || !previous) return 'NONE';
+  const body = Math.abs(current.close - current.open), range = Math.max(current.high - current.low, 1e-9);
+  const upperWick = current.high - Math.max(current.open, current.close);
+  const lowerWick = Math.min(current.open, current.close) - current.low;
+  const bullishEngulfing = current.close > current.open && previous.close < previous.open && current.open <= previous.close && current.close >= previous.open;
+  const bearishEngulfing = current.close < current.open && previous.close > previous.open && current.open >= previous.close && current.close <= previous.open;
+  if (bullishEngulfing) return 'BULLISH_ENGULFING';
+  if (bearishEngulfing) return 'BEARISH_ENGULFING';
+  if (lowerWick >= body * 2 && upperWick <= body && body / range <= 0.4) return 'HAMMER';
+  if (upperWick >= body * 2 && lowerWick <= body && body / range <= 0.4) return 'SHOOTING_STAR';
+  if (current.high < previous.high && current.low > previous.low) return 'INSIDE_BAR';
+  return 'NONE';
+}
+function supportResistance(candles) {
+  const window = candles.slice(-100);
+  const highs = pivotPoints(window.map(c => c.high), 2, 2, 'high');
+  const lows = pivotPoints(window.map(c => c.low), 2, 2, 'low');
+  return {
+    resistance: highs.length ? window[highs.at(-1)].high : null,
+    support: lows.length ? window[lows.at(-1)].low : null
+  };
+}
 function openingRange(candles) {
   const lastCandle = candles.at(-1);
   if (!lastCandle) return { status: 'UNAVAILABLE', high: null, low: null, breakout: 'NONE' };
@@ -147,7 +185,7 @@ function timeframeSnapshot(candles) {
   const e9 = indicators.ema?.[9], e20 = indicators.ema?.[20], e50 = indicators.ema?.[50];
   const close = indicators.price;
   const trend = [e9, e20, e50, close].every(finite) ? close > e9 && e9 > e20 && e20 > e50 ? 'BULLISH' : close < e9 && e9 < e20 && e20 < e50 ? 'BEARISH' : 'MIXED' : 'UNAVAILABLE';
-  return { status: 'AVAILABLE', candleCount: candles.length, trend, price: close, ema9: e9, ema20: e20, ema50: e50, rsi14: indicators.rsi14, macdHistogram: indicators.macd?.histogram, adx14: indicators.adx14, supertrend: supertrend(candles) };
+  return { status: 'AVAILABLE', candleCount: candles.length, trend, price: close, ema9: e9, ema20: e20, ema50: e50, ema100: indicators.ema?.[100] ?? null, ema200: indicators.ema?.[200] ?? null, rsi14: indicators.rsi14, macdHistogram: indicators.macd?.histogram, adx14: indicators.adx14, supertrend: supertrend(candles) };
 }
 
 export function evaluateTechnicalSetup({ instrument = {}, candles5m = [], candles15m = [], candles1h = [], marketRegime = null, marketReferenceCloses = [], minScore = 80 } = {}) {
@@ -180,6 +218,9 @@ export function evaluateTechnicalSetup({ instrument = {}, candles5m = [], candle
   const bbBandwidthPct = finite(bb.upper) && finite(bb.lower) && price ? (bb.upper - bb.lower) / price * 100 : null;
   const divergence = detectDivergence(candles5m, rsiValues);
   const orb = openingRange(candles5m);
+  const previousDay = previousDayLevels(candles5m);
+  const levels = supportResistance(candles5m);
+  const latestPattern = candlePattern(current, previous);
   const recent = candles5m.slice(-4);
   const higherHighs = recent.length === 4 && recent[3].high > recent[2].high && recent[2].high > recent[1].high;
   const higherLows = recent.length === 4 && recent[3].low > recent[2].low && recent[2].low > recent[1].low;
@@ -190,16 +231,19 @@ export function evaluateTechnicalSetup({ instrument = {}, candles5m = [], candle
   const bodyRatio = candleRange > 0 ? Math.abs(current.close - current.open) / candleRange : 0;
   const priceAction = { higherHighs, higherLows, lowerHighs, lowerLows, closeLocation, bodyRatio };
   const reference = Array.isArray(marketReferenceCloses) ? marketReferenceCloses.filter(x => finite(x.close)) : [];
-  const stockWindow = candles5m.slice(-13);
-  const relativeStrengthPct = reference.length >= 2 && stockWindow.length >= 2
-    ? ((price / stockWindow[0].close - 1) - (Number(reference.at(-1).close) / Number(reference[0].close) - 1)) * 100 : null;
+  const referenceByTime = new Map(reference.map(item => [String(item.time), Number(item.close)]));
+  const aligned = candles5m.slice(-13).filter(candle => referenceByTime.has(String(candle.time)));
+  const relativeStrengthPct = aligned.length >= 2
+    ? ((Number(aligned.at(-1).close) / Number(aligned[0].close) - 1) - (referenceByTime.get(String(aligned.at(-1).time)) / referenceByTime.get(String(aligned[0].time)) - 1)) * 100 : null;
   const macdHistogram = numberOrNull(base.macd?.histogram), rsi14 = numberOrNull(base.rsi14), adx14 = numberOrNull(base.adx14);
   const metrics = {
     atr14: atr, atrPct, supertrend: st, rsi14, macdHistogram, stochasticRsi: stoch, roc10,
     adx14, plusDI14: numberOrNull(base.plusDI14), minusDI14: numberOrNull(base.minusDI14),
     vwap, vwapSlopePct, vwapDistanceAtr, relativeVolume, volumeExpansion, mfi14: mfi,
     obvSlope, bollingerBandwidthPct: bbBandwidthPct, divergence, openingRange: orb, donchianBreakout: price > Number(priorChannelHigh) ? 'BULLISH' : price < Number(priorChannelLow) ? 'BEARISH' : 'NONE',
-    priceAction, relativeStrengthVsNiftyPct: relativeStrengthPct, sectorTrend: 'UNAVAILABLE_NO_SECTOR_INDEX_MAPPING'
+    priceAction, candlePattern: latestPattern, previousDay, supportResistance: levels,
+    cci20: numberOrNull(base.cci20), relativeStrengthVsNiftyPct: relativeStrengthPct,
+    sectorTrend: 'UNAVAILABLE_NO_SECTOR_INDEX_MAPPING'
   };
   const category = (name, weight, long, short) => ({ name, weight, long: Math.round(long * 100) / 100, short: Math.round(short * 100) / 100 });
   const categories = [];
@@ -216,8 +260,8 @@ export function evaluateTechnicalSetup({ instrument = {}, candles5m = [], candle
   const marketLong = (regime === 'BULLISH' ? 5 : 0) + (relativeStrengthPct != null && relativeStrengthPct > 0.1 ? 10 : 0);
   const marketShort = (regime === 'BEARISH' ? 5 : 0) + (relativeStrengthPct != null && relativeStrengthPct < -0.1 ? 10 : 0);
   categories.push(category('Market and relative strength', 15, marketLong, marketShort));
-  const priceLong = (orb.breakout === 'BULLISH' ? 6 : 0) + (higherHighs && higherLows ? 4 : 0) + (closeLocation >= 0.7 && bodyRatio >= 0.35 ? 3 : 0) + (priorChannelHigh != null && price > priorChannelHigh ? 2 : 0);
-  const priceShort = (orb.breakout === 'BEARISH' ? 6 : 0) + (lowerHighs && lowerLows ? 4 : 0) + (closeLocation <= 0.3 && bodyRatio >= 0.35 ? 3 : 0) + (priorChannelLow != null && price < priorChannelLow ? 2 : 0);
+  const priceLong = (orb.breakout === 'BULLISH' ? 6 : 0) + (higherHighs && higherLows ? 4 : 0) + ((closeLocation >= 0.7 && bodyRatio >= 0.35) || latestPattern === 'BULLISH_ENGULFING' || latestPattern === 'HAMMER' ? 3 : 0) + ((priorChannelHigh != null && price > priorChannelHigh) || (previousDay.high != null && price > previousDay.high) ? 2 : 0);
+  const priceShort = (orb.breakout === 'BEARISH' ? 6 : 0) + (lowerHighs && lowerLows ? 4 : 0) + ((closeLocation <= 0.3 && bodyRatio >= 0.35) || latestPattern === 'BEARISH_ENGULFING' || latestPattern === 'SHOOTING_STAR' ? 3 : 0) + ((priorChannelLow != null && price < priorChannelLow) || (previousDay.low != null && price < previousDay.low) ? 2 : 0);
   categories.push(category('Price action and breakout', 15, priceLong, priceShort));
   const volatilityLong = (adx14 >= 20 && base.plusDI14 > base.minusDI14 ? 5 : 0) + (atrPct >= 0.15 && atrPct <= 2.5 ? 3 : 0) + (bbBandwidthPct > 0.25 ? 2 : 0);
   const volatilityShort = (adx14 >= 20 && base.minusDI14 > base.plusDI14 ? 5 : 0) + (atrPct >= 0.15 && atrPct <= 2.5 ? 3 : 0) + (bbBandwidthPct > 0.25 ? 2 : 0);
