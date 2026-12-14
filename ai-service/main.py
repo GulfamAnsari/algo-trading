@@ -123,13 +123,14 @@ def adaptive_models(x):
 def health():
     classifier=get_model("target_before_stop")
     hmm=get_model("market_regime")
+    hmm_scaler=get_model("market_regime_scaler")
     anomaly=get_model("anomaly")
     news_configured=bool(os.getenv("STOCKMUNCH_NEWS_URL","").strip())
     return {
       "ok":True,"service":"ONLINE",
       "models":{
         "lightgbm_xgboost":"READY_TRAINED" if classifier else "NEEDS_LABELLED_TRAINING_DATA",
-        "hmm":"TRAINED" if hmm else "ADAPTIVE_PER_SYMBOL_ON_INFERENCE",
+        "hmm":"TRAINED" if hmm and hmm_scaler else "ADAPTIVE_PER_SYMBOL_ON_INFERENCE",
         "finbert":"LOADED" if "finbert" in loaded else ("READY_ON_DEMAND" if news_configured else "WAITING_FOR_STOCKMUNCH_NEWS"),
         "isolation_forest":"TRAINED" if anomaly else "ADAPTIVE_PER_SYMBOL_ON_INFERENCE"
       },
@@ -160,15 +161,14 @@ def predict(req:PredictRequest):
     result["anomaly"]=adaptive["anomaly"]
     # A separately trained HMM, if present, takes precedence over the rolling adaptive estimate.
     hmm=get_model("market_regime")
-    if hmm is not None:
+    scaler=get_model("market_regime_scaler")
+    if hmm is not None and scaler is not None:
         try:
-            scaler=get_model("market_regime_scaler")
-            hmm_input=x.tail(100)[["trend_ema","momentum_5","volatility_20"]]
-            hmm_input=scaler.transform(hmm_input) if scaler is not None else hmm_input
+            hmm_input=scaler.transform(x.tail(100)[["trend_ema","momentum_5","volatility_20"]])
             state=int(hmm.predict(hmm_input)[-1])
             labels=get_model("market_regime_labels") or {}
             result["regime"]={"label":labels.get(str(state),"REGIME_"+str(state)),"state":state,"status":"AVAILABLE_TRAINED"}
-        except Exception as exc: result["regime"]={"label":"UNAVAILABLE","status":"TRAINED_MODEL_ERROR","reason":type(exc).__name__}
+        except Exception as exc: result["regime"]={"label":adaptive["regime"]["label"],"status":"ADAPTIVE_FALLBACK","reason":type(exc).__name__}
     anomaly=get_model("anomaly")
     if anomaly is not None:
         try: result["anomaly"]={"flag":bool(anomaly.predict(row)[0]==-1),"score":round(float(anomaly.decision_function(row)[0]),5),"status":"AVAILABLE_TRAINED"}
