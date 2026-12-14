@@ -435,6 +435,9 @@ export default function App() {
               {analysis.categories?.map(item => <div key={item.name}><small>{item.name.toUpperCase()}</small><b>{row.side === 'SHORT' ? item.short : item.long}/{item.weight}</b></div>)}
             </div>
             <div className="technical-engine-grid metrics">
+              <div><small>5M EMA 100 / 200</small><b>{fmt(analysis.timeframes?.['5m']?.ema100)} / {fmt(analysis.timeframes?.['5m']?.ema200)}</b></div>
+              <div><small>15M EMA 20 / 50</small><b>{fmt(analysis.timeframes?.['15m']?.ema20)} / {fmt(analysis.timeframes?.['15m']?.ema50)}</b></div>
+              <div><small>1H EMA 20 / 50 / 100 / 200</small><b>{fmt(analysis.timeframes?.['1h']?.ema20)} / {fmt(analysis.timeframes?.['1h']?.ema50)} / {fmt(analysis.timeframes?.['1h']?.ema100)} / {fmt(analysis.timeframes?.['1h']?.ema200)}</b></div>
               <div><small>ATR 14 / ATR %</small><b>{fmt(metric.atr14)} / {fmt(metric.atrPct)}%</b></div>
               <div><small>SUPERTREND</small><b>{metric.supertrend?.direction || '—'} · {fmt(metric.supertrend?.value)}</b></div>
               <div><small>STOCH RSI K / D</small><b>{fmt(metric.stochasticRsi?.k)} / {fmt(metric.stochasticRsi?.d)}</b></div>
@@ -446,6 +449,9 @@ export default function App() {
               <div><small>RS VS NIFTY</small><b>{fmt(metric.relativeStrengthVsNiftyPct)}%</b></div>
               <div><small>OPENING RANGE</small><b>{metric.openingRange?.breakout || '—'} · {fmt(metric.openingRange?.high)} / {fmt(metric.openingRange?.low)}</b></div>
               <div><small>RSI DIVERGENCE</small><b>{metric.divergence || '—'}</b></div>
+              <div><small>CANDLE PATTERN / CCI</small><b>{metric.candlePattern || '—'} / {fmt(metric.cci20)}</b></div>
+              <div><small>PREVIOUS DAY H / L</small><b>{fmt(metric.previousDay?.high)} / {fmt(metric.previousDay?.low)}</b></div>
+              <div><small>SWING SUPPORT / RESISTANCE</small><b>{fmt(metric.supportResistance?.support)} / {fmt(metric.supportResistance?.resistance)}</b></div>
               <div><small>SECTOR TREND</small><b>{metric.sectorTrend || '—'}</b></div>
             </div>
             {(row.rejectionReasons || []).length > 0 && <div className="technical-engine-rejections"><b>Qualification diagnostics</b>{row.rejectionReasons.map((reason, i) => <span key={i}>• {reason}</span>)}</div>}

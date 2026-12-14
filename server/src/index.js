@@ -475,6 +475,14 @@ app.get('/api/signals', async (_req, res, next) => {
     res.json({ provider: 'KOTAK_NEO', universe: requestedUniverse, timeframe: '5min', timeframes: TECHNICAL_TIMEFRAMES, technicalEngine: { version: TECHNICAL_ENGINE_VERSION, mode: 'PAPER', minScore: minSignalScore }, marketRegime, generatedAt, quoteError, historicalData: loadHistoricalCandles.getStats(), counts: { total: scanned.length, qualified: scanned.filter(item => item.scanStatus === 'QUALIFIED').length, dataUnavailable: scanned.filter(item => item.scanStatus === 'DATA_UNAVAILABLE').length, insufficientData: scanned.filter(item => item.scanStatus === 'INSUFFICIENT_DATA').length, rejected: scanned.filter(item => item.scanStatus === 'REJECTED').length }, count: signals.filter(item => item.executable).length, scannedCount: scanned.length, scanned, signals: signals.filter(item => item.executable).sort((a,b) => b.score-a.score), rejected, failures });
   } catch (e) { next(e); }
 });
+app.get('/api/signals/history', async (req, res, next) => {
+  try {
+    const requested = Number(req.query.limit || 25);
+    const limit = Number.isFinite(requested) ? Math.max(1, Math.min(100, Math.floor(requested))) : 25;
+    const snapshots = await readJson('technical-snapshots.json', []);
+    res.json({ count: snapshots.length, snapshots: snapshots.slice(0, limit) });
+  } catch (error) { next(error); }
+});
 app.post('/api/trading/universes/refresh', async (_req, res, next) => {
   try {
     const master = await refreshKotakNseMaster();
