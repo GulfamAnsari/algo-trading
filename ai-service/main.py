@@ -162,7 +162,10 @@ def predict(req:PredictRequest):
     hmm=get_model("market_regime")
     if hmm is not None:
         try:
-            state=int(hmm.predict(x.tail(100))[ -1])
+            scaler=get_model("market_regime_scaler")
+            hmm_input=x.tail(100)[["trend_ema","momentum_5","volatility_20"]]
+            hmm_input=scaler.transform(hmm_input) if scaler is not None else hmm_input
+            state=int(hmm.predict(hmm_input)[-1])
             labels=get_model("market_regime_labels") or {}
             result["regime"]={"label":labels.get(str(state),"REGIME_"+str(state)),"state":state,"status":"AVAILABLE_TRAINED"}
         except Exception as exc: result["regime"]={"label":"UNAVAILABLE","status":"TRAINED_MODEL_ERROR","reason":type(exc).__name__}
