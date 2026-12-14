@@ -98,3 +98,24 @@ This repository is not certified production-ready. It still needs a new-feed Web
 - Quotes: https://github.com/Kotak-Neo/Kotak-Neo/blob/main/docs/market-data-apis/quotes.md
 - Historical data: https://github.com/Kotak-Neo/Kotak-Neo/blob/main/docs/market-data-apis/historical-data.md
 - New market feed: https://github.com/Kotak-Neo/Kotak-Neo/blob/main/docs/market-data-apis/websocket.md
+
+
+## AI intelligence service (shadow / paper only)
+
+The optional Python service adds LightGBM (XGBoost fallback) target-before-stop classification, Gaussian HMM market-regime states, FinBERT financial-news sentiment, and Isolation Forest anomaly detection. The Node scanner attaches AI diagnostics to scanned symbols. AI is annotation-only: it does not alter the technical score, eligibility, risk sizing or order execution. Untrained models explicitly report NOT_TRAINED.
+
+Run separately:
+
+```bash
+cd ai-service
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn main:app --host 127.0.0.1 --port 8001
+```
+
+Set `AI_SERVICE_URL` in the Node server. Configure `STOCKMUNCH_NEWS_URL` with the exact StockMunch JSON news endpoint and `STOCKMUNCH_API_KEY` locally if required. The adapter accepts an array or an object containing news/articles/data/results; article fields include title/headline, summary/description/content and optional symbol/ticker. No endpoint or API key is hardcoded. FinBERT loads on demand and may need to download model weights.
+
+Train by uploading a chronologically ordered CSV to `POST /train` on port 8001 as multipart field `file`. Required columns are the ten feature fields emitted by the service plus `target_before_stop` (0/1). At least 500 rows and both classes are required. A chronological 80/20 holdout reports ROC-AUC and Brier score; Isolation Forest and HMM are trained in the same workflow. Create labels with realistic fees, taxes, slippage, gaps and a fixed forward horizon. Keep model artifacts in private `AI_MODEL_DIR`; do not commit datasets or model binaries.
+
+`GET /api/ai/status` reports readiness. AI timeouts never block the technical scan. Model outputs are research diagnostics, not proof of profitability; require walk-forward validation and paper evaluation before any live use.
