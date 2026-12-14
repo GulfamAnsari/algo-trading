@@ -447,7 +447,7 @@ app.get('/api/signals', async (_req, res, next) => {
       const marketAllowed = marketRegimeAllows(marketRegime, item.side, item.score, tradingSettings.minSignalScore);
       const rejectedItem = rejectedBySymbol.get(item.symbol);
       const quoteReason = !quote?.tradableForSignals ? `Quote ${quote?.dataQuality || 'UNAVAILABLE'}; ${quoteError ? `Kotak quote request failed: ${quoteError}` : 'quote is not eligible for signal execution.'}` : null;
-      const technicalPassed = Boolean(item.executable);
+      const technicalPassed = Boolean(item.timeframeReady && item.side !== 'NEUTRAL' && item.technicalAnalysis?.entryQuality?.extensionOk !== false && item.technicalAnalysis?.entryQuality?.divergenceConflict !== true);
       const scorePassed = Number(item.score || 0) >= minSignalScore;
       const entryQualityPassed = Number(item.entryQualityScore || 0) >= 60;
       const volumePassed = item.volumeRatio != null && Number(item.volumeRatio) >= Number(tradingSettings.minVolumeMultiplier);
