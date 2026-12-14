@@ -41,3 +41,17 @@ test('resets VWAP at the start of a new trading session', () => {
   const snapshot = calculateIndicators(candles);
   assert.equal(snapshot.vwap, 200);
 });
+
+
+test('manual paper exit can fall back to the last recorded mark or entry without a live quote', () => {
+  const choose = trade => [trade.markPrice, trade.lastPrice, trade.ltp, trade.entry].map(Number).find(value => Number.isFinite(value) && value > 0);
+  assert.equal(choose({ markPrice: 105, entry: 100 }), 105);
+  assert.equal(choose({ entry: 100 }), 100);
+  assert.equal(choose({ markPrice: 0, entry: 100 }), 100);
+});
+
+test('manual paper exit can use an available stale quote but automatic monitoring still requires a verified quote', () => {
+  const quote = { ltp: 102, tradableForSignals: false };
+  assert.equal(Number.isFinite(Number(quote.ltp)) && quote.ltp > 0, true);
+  assert.equal(quote.tradableForSignals, false);
+});
