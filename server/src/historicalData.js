@@ -20,7 +20,7 @@ export function createHistoricalDataLoader({
   let consecutiveRateLimits = 0;
   let metrics = { requests: 0, cacheHits: 0, retries: 0, rateLimits: 0, failures: 0, lastError: null };
 
-  const isRateLimitError = error => /too many requests?|rate.?limit|http\\s*429|\\b429\\b/i.test(String(error?.message || error || ''));
+  const isRateLimitError = error => /too many requests?|rate.?limit|http\s*429|\b429\b/i.test(String(error?.message || error || ''));
 
   const enqueue = params => {
     const task = queue.then(async () => {
