@@ -17,7 +17,7 @@ export function createHistoricalDataLoader({
 
   const isRateLimitError = error => {
     const message = String(error?.message || error || '');
-    return /too many requests?|rate.?limit|http\\s*429|\\b429\\b/i.test(message);
+    return /too many requests?|rate.?limit|http\s*429|\b429\b/i.test(message);
   };
 
   const enqueue = params => {
