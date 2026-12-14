@@ -10,6 +10,7 @@ export default function App() {
   const [market, setMarket] = useState(null);
   const [signals, setSignals] = useState([]);
   const [scanRows, setScanRows] = useState([]);
+  const [marketRegime, setMarketRegime] = useState(null);
   const [signalUpdatedAt, setSignalUpdatedAt] = useState(null);
   const [scanBusy, setScanBusy] = useState(false);
   const [historicalDiagnostics, setHistoricalDiagnostics] = useState(null);
@@ -66,7 +67,7 @@ export default function App() {
         setMarket(m);
         if (Date.now() - lastSignalFetchRef.current >= 5 * 60 * 1000) {
           lastSignalFetchRef.current = Date.now();
-          try { const signalData = await api.signals(selectedUniverse || undefined); setSignals(signalData.signals || []); setScanRows(signalData.scanned || []); setHistoricalDiagnostics(signalData.historicalData || null); setSignalUpdatedAt(signalData.generatedAt || new Date().toISOString()); setScanError(''); }
+          try { const signalData = await api.signals(selectedUniverse || undefined); setSignals(signalData.signals || []); setScanRows(signalData.scanned || []); setMarketRegime(signalData.marketRegime || null); setHistoricalDiagnostics(signalData.historicalData || null); setSignalUpdatedAt(signalData.generatedAt || new Date().toISOString()); setScanError(''); }
           catch (signalError) { setScanError(signalError.message); console.warn('Signal generation unavailable:', signalError.message); }
         }
         try { await api.monitorPaper(); } catch (monitorError) { console.warn('Paper monitor skipped:', monitorError.message); }
@@ -76,6 +77,7 @@ export default function App() {
         setMarket(null);
         setSignals([]);
         setScanRows([]);
+        setMarketRegime(null);
       }
     } catch (e) {
       setMarket(null);
@@ -175,7 +177,7 @@ export default function App() {
       if (status?.authenticated) {
         const signalData = await api.signals(selectedUniverse || undefined);
         setSignals(signalData.signals || []);
-        setScanRows(signalData.scanned || []); setHistoricalDiagnostics(signalData.historicalData || null);
+        setScanRows(signalData.scanned || []); setMarketRegime(signalData.marketRegime || null); setHistoricalDiagnostics(signalData.historicalData || null);
         setSignalUpdatedAt(signalData.generatedAt || new Date().toISOString());
         lastSignalFetchRef.current = Date.now();
       }
@@ -400,9 +402,15 @@ export default function App() {
         <p className="strategy-toggle-note">At least 3 strategies must be enabled for a signal to qualify for automated entries. Changes apply to the next scan; existing positions are not closed.</p>
         <div className="live-scanner-heading">
           <div><b>Live stock scanner</b><span>{scanRows.length} stocks checked · Scores refresh on completed 5-minute candles · Quotes refresh every 15 seconds</span></div>
-          <div className="live-scanner-actions"><small>{signalUpdatedAt ? 'Last scan ' + dateTime(signalUpdatedAt) : 'Waiting for first scan'}</small><button type="button" onClick={async () => { setScanBusy(true); setScanError(''); try { const result = await api.signals(selectedUniverse || undefined); setSignals(result.signals || []); setScanRows(result.scanned || []); setHistoricalDiagnostics(result.historicalData || null); setSignalUpdatedAt(result.generatedAt || new Date().toISOString()); } catch (e) { setScanError(e.message); } finally { setScanBusy(false); } }} disabled={scanBusy || !status?.authenticated}>{scanBusy ? 'Scanning…' : 'Scan now ↻'}</button></div>
+          <div className="live-scanner-actions"><small>{signalUpdatedAt ? 'Last scan ' + dateTime(signalUpdatedAt) : 'Waiting for first scan'}</small><button type="button" onClick={async () => { setScanBusy(true); setScanError(''); try { const result = await api.signals(selectedUniverse || undefined); setSignals(result.signals || []); setScanRows(result.scanned || []); setMarketRegime(result.marketRegime || null); setHistoricalDiagnostics(result.historicalData || null); setSignalUpdatedAt(result.generatedAt || new Date().toISOString()); } catch (e) { setScanError(e.message); } finally { setScanBusy(false); } }} disabled={scanBusy || !status?.authenticated}>{scanBusy ? 'Scanning…' : 'Scan now ↻'}</button></div>
         </div>
         {scanError && <div className="scanner-error">{scanError}</div>}
+        <section className="market-regime-panel" aria-live="polite">
+          <div className="market-regime-title"><div><b>NIFTY 50 market regime</b><span>Index-level confirmation · completed 5-minute candles</span></div><strong className={marketRegime?.regime==='BULLISH'?'positive':marketRegime?.regime==='BEARISH'?'negative':'muted'}>{marketRegime?.regime || 'WAITING'}</strong></div>
+          <div className="market-regime-metrics"><div><small>INDEX LEVEL</small><b>{marketRegime?.price==null?'—':'₹'+money(marketRegime.price)}</b></div><div><small>REGIME SCORE</small><b>{marketRegime?.score==null?'—':marketRegime.score+'/100'}</b></div><div><small>EMA 20 / 50</small><b>{marketRegime?.indicators?money(marketRegime.indicators.ema20)+' / '+money(marketRegime.indicators.ema50):'—'}</b></div><div><small>VWAP</small><b>{marketRegime?.indicators?money(marketRegime.indicators.vwap):'—'}</b></div><div><small>RSI / ADX</small><b>{marketRegime?.indicators?Number(marketRegime.indicators.rsi14).toFixed(1)+' / '+(marketRegime.indicators.adx14==null?'—':Number(marketRegime.indicators.adx14).toFixed(1)):'—'}</b></div></div>
+          <p>{marketRegime?.status==='UNAVAILABLE'?'Fail-closed: no directional entries can qualify until NIFTY 50 historical data is available. '+(marketRegime.error||''):marketRegime?.regime==='SIDEWAYS'?'Sideways regime: only unusually strong stock signals (at least max(90, configured minimum + 10)) are allowed.':marketRegime?.regime==='BULLISH'?'Only LONG stock candidates are eligible. SHORT candidates remain visible but are blocked by the market filter.':'Only SHORT stock candidates are eligible. LONG candidates remain visible but are blocked by the market filter.'}</p>
+        </section>
+
         <div className="scanner-summary">
           <div><small>STOCKS CHECKED</small><b>{scanRows.length}</b></div>
           <div><small>QUALIFIED</small><b className="positive">{scanRows.filter(row => row.scanStatus === 'QUALIFIED').length}</b></div>
@@ -414,35 +422,6 @@ export default function App() {
         {historicalDiagnostics && <div className="scanner-telemetry"><b>Historical API</b><span>{historicalDiagnostics.requests} requests</span><span>{historicalDiagnostics.cacheHits} cache hits</span><span>{historicalDiagnostics.rateLimits} throttles</span><span>{historicalDiagnostics.retries} retries</span><span>{historicalDiagnostics.cooldownRemainingMs > 0 ? 'Cooldown ' + Math.ceil(historicalDiagnostics.cooldownRemainingMs / 1000) + 's' : 'Queue ready'}</span></div>}
         {!scanRows.length && <div className="empty-state compact-empty"><b>No scan results yet</b><span>Connect Kotak Neo and run a scan to see every instrument, its score and rejection reason.</span></div>}
         {!!scanRows.length && <div className="scanner-factor-table-wrap"><table className="scanner-factor-table"><thead><tr><th>SYMBOL</th><th>STATUS</th><th>SCORE</th><th>SIDE</th><th>EMA 20</th><th>EMA 50</th><th>VWAP</th><th>RSI</th><th>MACD HIST.</th><th>ADX</th><th>+DI / -DI</th><th>REL. VOL.</th></tr></thead><tbody>{scanRows.map(row => <tr key={row.symbol}><td><b>{row.symbol}</b></td><td>{row.scanStatus || '—'}</td><td>{row.dataError || row.scanStatus==='INSUFFICIENT_DATA' ? '—' : <b className={Number(row.score)>=Number(tradingSettings.minSignalScore)?'positive':'muted'}>{row.score ?? 0}/100</b>}</td><td className={row.side==='LONG'?'positive':row.side==='SHORT'?'negative':''}>{row.side || '—'}</td><td>{row.indicators?.ema?.[20]==null?'—':money(row.indicators.ema[20])}</td><td>{row.indicators?.ema?.[50]==null?'—':money(row.indicators.ema[50])}</td><td>{row.indicators?.vwap==null?'—':money(row.indicators.vwap)}</td><td>{row.indicators?.rsi14==null?'—':Number(row.indicators.rsi14).toFixed(1)}</td><td>{row.indicators?.macd?.histogram==null?'—':Number(row.indicators.macd.histogram).toFixed(3)}</td><td>{row.indicators?.adx14==null?'—':Number(row.indicators.adx14).toFixed(1)}</td><td>{row.indicators?.plusDI14==null?'—':Number(row.indicators.plusDI14).toFixed(1)+' / '+Number(row.indicators.minusDI14).toFixed(1)}</td><td>{row.volumeRatio==null?'—':Number(row.volumeRatio).toFixed(2)+'×'}</td></tr>)}</tbody></table></div>}
-        {!!scanRows.length && <div className="scanner-card-list">{scanRows.map(row => {
-          const liveQuote = market?.instruments?.find(item => item.symbol === row.symbol)?.quote || row.quote;
-          const unavailable = row.scanStatus === 'DATA_UNAVAILABLE' || Boolean(row.dataError);
-          const insufficient = row.scanStatus === 'INSUFFICIENT_DATA';
-          const stateLabel = row.scanStatus === 'QUALIFIED' ? 'QUALIFIED' : unavailable ? 'DATA UNAVAILABLE' : insufficient ? 'INSUFFICIENT DATA' : 'FILTER REJECTED';
-          const reasons = unavailable ? [row.rejectionReasons?.find(reason => String(reason).startsWith('Historical data error:')) || row.dataError || 'Historical candle data could not be loaded.'] : row.rejectionReasons || [];
-          return <details className={'scanner-stock-card ' + (row.scanStatus === 'QUALIFIED' ? 'qualified' : unavailable ? 'unavailable' : '')} key={row.symbol}>
-            <summary>
-              <div className="scanner-stock-identity"><b>{row.symbol}</b><small>{row.label || 'Technical scan'}</small></div>
-              <span className={'scanner-state ' + (row.scanStatus === 'QUALIFIED' ? 'positive' : unavailable ? 'negative' : '')}>{stateLabel}</span>
-              <span className="scanner-card-metric"><small>LTP</small><b>₹{money(liveQuote?.ltp)}</b><em className={Number(liveQuote?.changePercent)>=0?'positive':'negative'}>{liveQuote?.changePercent==null?'—':Number(liveQuote.changePercent).toFixed(2)+'%'}</em></span>
-              <span className="scanner-card-metric"><small>SCORE</small><b>{unavailable || insufficient ? '—' : (row.score ?? 0) + '/100'}</b></span>
-              <span className="scanner-card-metric"><small>SIDE</small><b className={row.side==='LONG'?'positive':row.side==='SHORT'?'negative':''}>{unavailable || insufficient ? '—' : row.side || '—'}</b></span>
-              <span className="scanner-card-metric"><small>REL. VOL.</small><b>{row.volumeRatio==null?'—':Number(row.volumeRatio).toFixed(2)+'×'}</b></span>
-              <span className="scanner-expand-hint">Details <span>⌄</span></span>
-            </summary>
-            <div className="scanner-stock-details">
-              <div className="scanner-detail-grid">
-                <div><small>RSI (14)</small><b>{row.indicators?.rsi14==null?'—':Number(row.indicators.rsi14).toFixed(1)}</b></div>
-                <div><small>ADX (14)</small><b>{row.indicators?.adx14==null?'—':Number(row.indicators.adx14).toFixed(1)}</b></div>
-                <div><small>COMPLETED CANDLES</small><b>{row.candleCount ?? 0}</b></div>
-                <div><small>QUOTE QUALITY</small><b>{liveQuote?.dataQuality || 'NO QUOTE'}</b></div>
-                <div><small>FIRST CANDLE</small><b>{dateTime(row.diagnostics?.firstCandleAt)}</b></div>
-                <div><small>LAST COMPLETED</small><b>{dateTime(row.diagnostics?.lastCompletedCandleAt)}</b></div>
-              </div>
-              <p className="scanner-card-reason">{reasons.join(' ') || (row.scanStatus==='QUALIFIED'?'Passed all technical, volume and quote filters.':'No additional rejection details.')}</p>
-            </div>
-          </details>;
-        })}</div>}
         <div className="market-subheading"><b>Technical signals</b><span>{signals.length} candidates {signalUpdatedAt ? '· Updated ' + dateTime(signalUpdatedAt) : ''}</span></div>
         {signals.length === 0 && <div className="empty-state compact-empty"><b>No qualified signals yet</b><span>Signals need sufficient candle history, technical agreement and a fresh broker quote.</span></div>}
         {signals.length > 0 && <div className="table-wrap"><table><thead><tr><th>SYMBOL</th><th>DIRECTION</th><th>SCORE</th><th>ENTRY REF.</th><th>STOP</th><th>TARGET</th><th>R:R</th><th>QUOTE</th></tr></thead><tbody>{signals.map(signal => <tr key={signal.symbol}><td><b>{signal.symbol}</b><small className="subcell">{signal.label}</small></td><td className={signal.side === 'LONG' ? 'positive' : 'negative'}>{signal.side}</td><td>{signal.score}/100</td><td>{money(signal.entryReference)}</td><td>{money(signal.stopLossReference)}</td><td>{money(signal.targetReference)}</td><td>{signal.riskReward}</td><td>{signal.quoteQuality}</td></tr>)}</tbody></table></div>}
