@@ -380,11 +380,12 @@ app.get('/api/signals', async (_req, res, next) => {
             firstCandleAt: uniqueCandles[0]?.time || null,
             lastCompletedCandleAt: uniqueCandles.at(-1)?.time || null
           };
-          if (uniqueCandles.length < 50) return {
-            symbol: instrument.symbol, side: 'NEUTRAL', score: 0, executable: false,
-            label: 'INSUFFICIENT VALIDATED CANDLES', candleCount: uniqueCandles.length,
-            diagnostics, rejectionReasons: [`Only ${uniqueCandles.length} completed valid 5-minute candles; at least 50 are required.`], reasons: []
-          };
+          if (uniqueCandles.length < 50) {
+            const ai = await getAiIntelligence({ symbol: instrument.symbol, candles: uniqueCandles.slice(-250), technicalScore: 0, side: 'NEUTRAL', marketRegime: marketRegime.regime });
+            return { symbol: instrument.symbol, side: 'NEUTRAL', score: 0, executable: false, ai, scanStatus: 'INSUFFICIENT_DATA',
+              label: 'INSUFFICIENT VALIDATED CANDLES', candleCount: uniqueCandles.length, diagnostics,
+              rejectionReasons: [`Only ${uniqueCandles.length} completed valid 5-minute candles; at least 50 are required.`], reasons: [] };
+          }
           const candles15m = aggregateCandles(uniqueCandles, 15);
           const candles1h = aggregateCandles(uniqueCandles, 60);
           const scored = evaluateTechnicalSetup({ instrument, candles5m: uniqueCandles, candles15m, candles1h, marketRegime, marketReferenceCloses: marketRegime.referenceCloses || [], minScore: minSignalScore });
@@ -393,7 +394,7 @@ app.get('/api/signals', async (_req, res, next) => {
           return { ...scored, ai, candleCount: uniqueCandles.length, timeframeCounts: { '5m': uniqueCandles.length, '15m': candles15m.length, '1h': candles1h.length }, diagnostics, timeframe: '5min', dataSource: 'KOTAK_NEO_HISTORICAL' };
         } catch (error) {
           failures.push({ symbol: instrument.symbol, error: error.message });
-          return { symbol: instrument.symbol, side: 'NEUTRAL', score: 0, executable: false, label: 'DATA UNAVAILABLE', dataError: error.message, rejectionReasons: [`Historical data error: ${error.message}`], reasons: [] };
+          return { symbol: instrument.symbol, side: 'NEUTRAL', score: 0, executable: false, ai: { status: 'DATA_UNAVAILABLE', reason: error.message, probabilityStatus: 'DATA_UNAVAILABLE', newsSentiment: { status: 'NOT_RUN', label: 'NEUTRAL' }, regime: { status: 'NOT_RUN', label: 'UNAVAILABLE' }, anomaly: { status: 'NOT_RUN' } }, scanStatus: 'DATA_UNAVAILABLE', label: 'DATA UNAVAILABLE', dataError: error.message, rejectionReasons: [`Historical data error: ${error.message}`], reasons: [] };
         }
       }));
       output.push(...results);
