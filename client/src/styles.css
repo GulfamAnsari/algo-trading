@@ -374,3 +374,11 @@ footer{border-top-color:#1d2c40}
 .scanner-market-cell>b{display:block;font:700 9px 'DM Mono';letter-spacing:.3px}
 .scanner-market-cell>span{display:block;margin-top:4px;color:var(--muted,#9aa8b8);font-size:10px;line-height:1.45;white-space:normal}
 .scanner-status{font:700 9px 'DM Mono';letter-spacing:.3px}
+
+
+/* Make qualified 100/100 rows stand out in the v2 technical engine list */
+.technical-engine-row.v2-engine-perfect{border:1px solid #2da77e;background:linear-gradient(105deg,rgba(16,75,56,.38),rgba(11,20,33,.96));box-shadow:inset 3px 0 0 #36d6a0,0 0 0 1px rgba(54,214,160,.08)}
+.technical-engine-row.v2-engine-perfect>summary{color:#b8e8d6}
+.technical-engine-row.v2-engine-perfect>summary>b{color:#8ff5ce}
+.technical-engine-row.v2-engine-perfect>summary:after{color:#8ff5ce}
+.technical-engine-row.v2-engine-perfect[open]{border-color:#36d6a0;background:linear-gradient(105deg,rgba(16,75,56,.28),rgba(11,20,33,.98))}
