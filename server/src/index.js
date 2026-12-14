@@ -19,7 +19,7 @@ const parseCandleEpoch = value => {
   const raw = String(value ?? '').trim();
   // Kotak timestamps without an explicit offset are exchange-local (IST).
   const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw);
-  const normalized = !hasZone && /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2}(?:\\.\d+)?)?$/.test(raw)
+  const normalized = !hasZone && /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2}(?:[.]\d+)?)?$/.test(raw)
     ? `${raw.replace(' ', 'T')}+05:30`
     : raw;
   const epoch = Date.parse(normalized);
