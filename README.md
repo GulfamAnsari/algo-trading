@@ -102,7 +102,7 @@ This repository is not certified production-ready. It still needs a new-feed Web
 
 ## AI intelligence service (shadow / paper only)
 
-The optional Python service adds LightGBM (XGBoost fallback) target-before-stop classification, Gaussian HMM market-regime states, FinBERT financial-news sentiment, and Isolation Forest anomaly detection. The Node scanner attaches AI diagnostics to scanned symbols. AI is annotation-only: it does not alter the technical score, eligibility, risk sizing or order execution. Untrained models explicitly report NOT_TRAINED.
+The optional Python service adds LightGBM (XGBoost fallback) target-before-stop classification, adaptive per-symbol market-regime inference, FinBERT financial-news sentiment, and adaptive Isolation Forest anomaly detection. The Node scanner attaches AI diagnostics to every scanned symbol with sufficient candle history. Regime and anomaly inference now run from rolling candle features without waiting for a labelled dataset; status values identify adaptive versus trained outputs. Target-before-stop probability remains unavailable until a chronologically ordered, properly labelled dataset is trained and validated. AI is annotation-only: it does not alter the technical score, eligibility, risk sizing or order execution.
 
 Run separately:
 
@@ -118,4 +118,4 @@ Set `AI_SERVICE_URL` in the Node server. Configure `STOCKMUNCH_NEWS_URL` with th
 
 Train by uploading a chronologically ordered CSV to `POST /train` on port 8001 as multipart field `file`. Required columns are the ten feature fields emitted by the service plus `target_before_stop` (0/1). At least 500 rows and both classes are required. A chronological 80/20 holdout reports ROC-AUC and Brier score; Isolation Forest and HMM are trained in the same workflow. Create labels with realistic fees, taxes, slippage, gaps and a fixed forward horizon. Keep model artifacts in private `AI_MODEL_DIR`; do not commit datasets or model binaries.
 
-`GET /api/ai/status` reports readiness. AI timeouts never block the technical scan. Model outputs are research diagnostics, not proof of profitability; require walk-forward validation and paper evaluation before any live use.
+`GET /api/ai/status` reports capability and readiness. The dashboard distinguishes adaptive regime/anomaly outputs from trained outputs, and shows why probability or news analysis is unavailable. If no StockMunch endpoint is configured, news is reported as unavailable rather than neutral. AI inference runs in shadow mode and cannot change technical qualification, risk sizing or order execution. Model outputs are research diagnostics, not proof of profitability; require walk-forward validation and paper evaluation before any live use.
