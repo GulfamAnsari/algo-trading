@@ -324,6 +324,8 @@ app.get('/api/signals', async (_req, res, next) => {
           const diagnostics = {
             requestedFrom: fromDate, requestedTo: toDate, interval: '5min',
             receivedCandles: Array.isArray(rows) ? rows.length : 0,
+            discardedInvalidCandles: (Array.isArray(rows) ? rows.length : 0) - candles.length,
+            discardedDuplicateCandles: candles.length - uniqueRows.length,
             validUniqueCandles: uniqueRows.length, completedCandles: uniqueCandles.length,
             discardedIncompleteCandles: uniqueRows.length - completedRows.length,
             firstCandleAt: uniqueCandles[0]?.time || null,
@@ -343,7 +345,7 @@ app.get('/api/signals', async (_req, res, next) => {
       }));
       output.push(...results);
     }
-    const candidates = output.filter(signal => signal.executable && signal.score >= Number(tradingSettings.minSignalScore) && (signal.side === 'LONG' ? tradingSettings.allowLong !== false : tradingSettings.allowShort !== false) && (signal.volumeRatio == null || signal.volumeRatio >= Number(tradingSettings.minVolumeMultiplier)));
+    const candidates = output.filter(signal => signal.executable && signal.score >= Number(tradingSettings.minSignalScore) && (signal.side === 'LONG' ? tradingSettings.allowLong !== false : tradingSettings.allowShort !== false) && signal.volumeRatio != null && signal.volumeRatio >= Number(tradingSettings.minVolumeMultiplier));
     let quotes = [];
     try {
       const response = await getKotakQuotes(instruments.map(item => item.neoSymbol), 'all');
@@ -362,13 +364,13 @@ app.get('/api/signals', async (_req, res, next) => {
       return { ...signal, side: signal.side, orderSide: direction > 0 ? 'BUY' : 'SELL', entryReference: entry, stopLossReference: Number((entry - direction * atrDistance).toFixed(2)), targetReference: Number((entry + direction * atrDistance * 1.6667).toFixed(2)), quoteTimestamp: quote.sourceTimestamp, quoteQuality: quote.dataQuality, executable: true };
     });
     res.json({ provider: 'KOTAK_NEO', universe: requestedUniverse, timeframe: '5min', generatedAt: new Date().toISOString(), count: signals.length, signals: signals.sort((a,b) => b.score-a.score), rejected: [
-      ...output.filter(item => !item.executable || item.score < Number(tradingSettings.minSignalScore) || (item.side === 'LONG' ? tradingSettings.allowLong === false : tradingSettings.allowShort === false) || (item.volumeRatio != null && item.volumeRatio < Number(tradingSettings.minVolumeMultiplier))).map(item => ({ ...item, rejectionReasons: [
+      ...output.filter(item => !item.executable || item.score < Number(tradingSettings.minSignalScore) || (item.side === 'LONG' ? tradingSettings.allowLong === false : tradingSettings.allowShort === false) || (item.volumeRatio == null || item.volumeRatio < Number(tradingSettings.minVolumeMultiplier))).map(item => ({ ...item, rejectionReasons: [
         ...(item.rejectionReasons || []),
         !item.executable && !item.rejectionReasons?.length ? item.label : null,
         item.score < Number(tradingSettings.minSignalScore) ? `Score ${item.score} is below minimum ${tradingSettings.minSignalScore}.` : null,
         item.side === 'LONG' && tradingSettings.allowLong === false ? 'Long entries are disabled.' : null,
         item.side === 'SHORT' && tradingSettings.allowShort === false ? 'Short entries are disabled.' : null,
-        item.volumeRatio != null && item.volumeRatio < Number(tradingSettings.minVolumeMultiplier) ? `Volume ratio ${item.volumeRatio}× is below minimum ${tradingSettings.minVolumeMultiplier}×.` : null
+        item.volumeRatio == null ? 'Relative volume unavailable: 20 prior completed candles are required.' : item.volumeRatio < Number(tradingSettings.minVolumeMultiplier) ? `Volume ratio ${item.volumeRatio}× is below minimum ${tradingSettings.minVolumeMultiplier}×.` : null
       ].filter(Boolean) })),
       ...blockedByQuote
     ], failures });
