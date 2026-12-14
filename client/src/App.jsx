@@ -283,7 +283,6 @@ export default function App() {
         <a className="nav-item" href="#positions"><span>▤</span> Positions & orders</a>
         <a className="nav-item" href="#positions"><span>◷</span> Trade history</a>
         <a className="nav-item" href="#performance"><span>▥</span> Analytics</a>
-        <a className="nav-item" href="#advanced-settings"><span>⚙</span> Settings</a>
       </nav>
       <div className="sidebar-bottom"><div className="risk-mini"><div className="risk-mini-head">◉ Market feed <span>LIVE</span></div><p>Stale or unverified quotes are blocked from signal use.</p></div><div className="profile"><div className="avatar">SM</div><div><b>StockMunch</b><small>Trading workspace</small></div></div></div>
     </aside>
@@ -299,20 +298,6 @@ export default function App() {
         </form>
         <p className="form-hint">Never share your TOTP, MPIN, API token or session token. Re-authentication is required after a server restart.</p>
       </section>}
-      <section className="panel guide-panel" id="getting-started">
-        <div className="panel-heading" onClick={event => { if (event.target.closest("button,a,input,select")) return; event.currentTarget.parentElement.classList.toggle("is-collapsed"); }}><div><span className="eyebrow">NEW TRADER GUIDE</span><h2>Start trading in 5 steps</h2><p>Follow this checklist the first time you use the workbench. Start with paper trading; live orders are a separate, higher-risk setup.</p></div><span className="tag">QUICK START</span></div>
-        <div className="guide-grid">
-          <article className="guide-step"><span className="guide-number">01</span><div><b>Configure the server</b><p>In your local project, copy <code>.env.example</code> to <code>.env</code>, add your Kotak Neo API configuration and configure valid NSE instruments using exact pSymbol values from the Kotak scrip master. Never commit credentials.</p></div></article>
-          <article className="guide-step"><span className="guide-number">02</span><div><b>Start the application</b><p>Run <code>npm install</code> and <code>npm run dev</code> from the project root. Keep the Node API server running while using the dashboard.</p></div></article>
-          <article className="guide-step"><span className="guide-number">03</span><div><b>Connect Kotak Neo</b><p>Use your current 6-digit TOTP and MPIN in the connection panel. Credentials are sent to your backend; never paste them into chat or share them. Re-authenticate after a server restart.</p></div></article>
-          <article className="guide-step"><span className="guide-number">04</span><div><b>Load your stock universe</b><p>Choose <b>Refresh stock universe</b> to sync official NIFTY 50 / NIFTY 100 constituents and map them to Kotak instruments. Only successfully mapped instruments can be scanned. Custom watchlists need valid configured instruments.</p></div></article>
-          <article className="guide-step"><span className="guide-number">05</span><div><b>Start paper trading</b><p>In Trading control center, select your universe and click <b>Start paper trading</b>. The server scans every 5 minutes during market hours (weekdays, 09:20–15:00 IST), and only simulates entries when signal, quote-quality and risk checks pass.</p></div></article>
-        </div>
-        <div className="guide-callout"><b>What to expect:</b> Starting the strategy does not guarantee a trade. “NO ORDER” is normal when no setup passes the filters. Monitor the runner reason, positions, trade history and analytics. Paper fills are simulations using Kotak market data, not broker executions.</div>
-        <div className="guide-actions"><a className="primary-button" href="#automated-trading">Go to trading controls ↓</a><a className="guide-secondary-link" href="#advanced-settings">View advanced setup</a></div>
-        <div className="guide-live-warning"><b>Live trading is not the beginner path.</b> It can submit real MIS orders and cause financial losses. Do not enable live server flags or arm live execution until paper results, order reconciliation, protective exits and operational recovery have been independently tested. The current implementation is not a guarantee of production-safe execution.</div>
-      </section>
-
       <section className="stats-grid dashboard-stats hero-stats">
         <Stat label="REALIZED PAPER P&L" value={'₹' + money(pnl)} detail={closedTrades.length + ' closed trades'} />
         <Stat label="TODAY’S PAPER P&L" value={'₹' + money(closedTrades.filter(t => new Date(t.closedAt || t.updatedAt || t.createdAt || 0).toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'}) === new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'})).reduce((sum,t)=>sum+Number(t.pnl||0),0))} detail="Closed today · paper ledger" />
@@ -535,35 +520,6 @@ export default function App() {
 
         </section>
       </section>
-      <details className="panel advanced-panel" id="advanced-settings">
-        <summary><div><b>Advanced settings & diagnostics</b><span>Broker instrument mapping, custom symbols and manual simulation tools</span></div><span className="tag">OPTIONAL</span></summary>
-        <div className="advanced-content">
-          <section className="advanced-section">
-            <div className="panel-heading" onClick={event => { if (event.target.closest("button,a,input,select")) return; event.currentTarget.parentElement.classList.toggle("is-collapsed"); }}><div><h2>Kotak instrument master</h2><p>Download the NSE cash scrip master to resolve exact Kotak pSymbol identifiers. NIFTY universe sync uses this mapping automatically.</p></div><button className="primary-button" onClick={refreshMaster} disabled={masterBusy || !status?.authenticated}>{masterBusy ? 'Refreshing…' : 'Refresh scrip master'}</button></div>
-            {masterMessage && <div className="meta-line">{masterMessage}</div>}
-            <label className="instrument-search">Search symbol or trading symbol<input value={instrumentQuery} onChange={e => searchMaster(e.target.value)} placeholder="e.g. RELIANCE, HDFCBANK" /></label>
-            {instrumentResults.length > 0 && <div className="table-wrap"><table><thead><tr><th>SYMBOL</th><th>TRADING SYMBOL</th><th>pSymbol / NEO SYMBOL</th></tr></thead><tbody>{instrumentResults.slice(0,20).map(item => <tr key={item.pSymbol}><td>{item.symbol}</td><td>{item.tradingSymbol}</td><td><code>{item.neoSymbol}</code></td></tr>)}</tbody></table></div>}
-          </section>
-          <section className="advanced-section">
-            <div className="panel-heading" onClick={event => { if (event.target.closest("button,a,input,select")) return; event.currentTarget.parentElement.classList.toggle("is-collapsed"); }}><div><h2>Manual paper trade</h2><p>For individual test orders only. Entry uses a verified Kotak LTP; no broker order is sent.</p></div><span className="tag green">SIMULATED ONLY</span></div>
-            <form onSubmit={createPaperTrade}>
-              <div className="form-row">
-                <label>Instrument<select value={paperSymbol} onChange={e => setPaperSymbol(e.target.value)} required><option value="">Select configured instrument</option>{(market?.instruments || []).map(item => <option key={item.symbol} value={item.symbol}>{item.symbol}</option>)}</select></label>
-                <label>Side<select value={paperSide} onChange={e => setPaperSide(e.target.value)}><option value="BUY">BUY / LONG</option><option value="SELL">SELL / SHORT</option></select></label>
-                <label>Stop-loss<input type="number" step="0.05" min="0.01" value={paperStopLoss} onChange={e => setPaperStopLoss(e.target.value)} required /></label>
-                <label>Target<input type="number" step="0.05" min="0.01" value={paperTarget} onChange={e => setPaperTarget(e.target.value)} required /></label>
-              </div>
-              <button className="primary-button" disabled={paperBusy || !status?.authenticated || !market?.instruments?.find(item => item.symbol === paperSymbol)?.quote?.tradableForSignals}>{paperBusy ? 'Creating paper trade…' : 'Open manual paper trade'}</button>
-            </form>
-            {paperMessage && <div className="meta-line">{paperMessage}</div>}
-          </section>
-          <section className="advanced-section diagnostics-section">
-            <div className="panel-heading" onClick={event => { if (event.target.closest("button,a,input,select")) return; event.currentTarget.parentElement.classList.toggle("is-collapsed"); }}><div><h2>Connection diagnostics</h2><p>Use this section when troubleshooting broker connectivity or missing quotes.</p></div></div>
-            <div className="diagnostic-grid"><div><small>API CONFIGURED</small><b>{status?.configured ? 'YES' : 'NO'}</b></div><div><small>SESSION</small><b>{status?.authenticated ? 'AUTHENTICATED' : 'NOT LOGGED IN'}</b></div><div><small>FRESH QUOTES</small><b>{valid.length}</b></div><div><small>REJECTED QUOTES</small><b>{invalid.length}</b></div></div>
-            <p className="form-hint">Quote timestamps are validated before a quote can be used for signal generation or manual paper entries.</p>
-          </section>
-        </div>
-      </details>
       <footer><span>KOTAK NEO API · NO SYNTHETIC MARKET DATA</span><span>{tradingConfig?.session?.mode === 'LIVE' && tradingConfig?.session?.running ? 'LIVE STRATEGY ACTIVE' : 'LIVE EXECUTION DISARMED'}</span><span>Last refresh: {dateTime(lastRefresh)}</span></footer>
     </main>
   </div>;
