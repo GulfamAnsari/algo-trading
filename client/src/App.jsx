@@ -174,6 +174,7 @@ export default function App() {
       if (status?.authenticated) {
         const signalData = await api.signals(selectedUniverse || undefined);
         setSignals(signalData.signals || []);
+        setScanRows(signalData.scanned || []);
         setSignalUpdatedAt(signalData.generatedAt || new Date().toISOString());
         lastSignalFetchRef.current = Date.now();
       }
@@ -286,7 +287,7 @@ export default function App() {
       <div className="welcome-row"><div className="welcome-icon">↗</div><div><h1>Welcome back, Trader!</h1><p>{tradingConfig?.session?.running ? 'Your algo trading is active. Monitor live signals and track performance.' : 'Your trading workspace is ready. Connect Kotak Neo and start with paper trading.'}</p></div><div className="welcome-status"><i/>{tradingConfig?.session?.running ? 'Trading active' : 'Trading stopped'}<small>{tradingConfig?.session?.running ? 'Since ' + dateTime(tradingConfig.session.startedAt) : 'Awaiting start'}</small></div></div>
       {error && <div className="alert error">{error}<button onClick={() => setError('')}>Dismiss</button></div>}
       {!status?.authenticated && <section className="panel auth-panel">
-        <div className="panel-heading"><div><h2>Connect your Kotak Neo account</h2><p>Authenticate once to enable market data and strategy controls. Your credentials are sent only to your backend.</p></div><span className="tag">CONNECTION REQUIRED</span></div>
+        <div className="panel-heading" onClick={event => { if (event.target.closest("button,a,input,select")) return; event.currentTarget.parentElement.classList.toggle("is-collapsed"); }}><div><h2>Connect your Kotak Neo account</h2><p>Authenticate once to enable market data and strategy controls. Your credentials are sent only to your backend.</p></div><span className="tag">CONNECTION REQUIRED</span></div>
         <form onSubmit={login}>
           <div className="form-row"><label>Current 6-digit TOTP<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={totp} onChange={e => setTotp(e.target.value.replace(/\D/g,'').slice(0,6))} required /></label><label>6-digit MPIN<input type="password" inputMode="numeric" autoComplete="off" maxLength={6} value={mpin} onChange={e => setMpin(e.target.value.replace(/\D/g,'').slice(0,6))} required /></label></div>
           <button className="primary-button" disabled={loginBusy || totp.length !== 6 || mpin.length !== 6}>{loginBusy ? 'Authenticating…' : 'Connect Kotak Neo'}</button>
@@ -294,7 +295,7 @@ export default function App() {
         <p className="form-hint">Never share your TOTP, MPIN, API token or session token. Re-authentication is required after a server restart.</p>
       </section>}
       <section className="panel guide-panel" id="getting-started">
-        <div className="panel-heading"><div><span className="eyebrow">NEW TRADER GUIDE</span><h2>Start trading in 6 steps</h2><p>Follow this checklist the first time you use the workbench. Start with paper trading; live orders are a separate, higher-risk setup.</p></div><span className="tag">QUICK START</span></div>
+        <div className="panel-heading" onClick={event => { if (event.target.closest("button,a,input,select")) return; event.currentTarget.parentElement.classList.toggle("is-collapsed"); }}><div><span className="eyebrow">NEW TRADER GUIDE</span><h2>Start trading in 6 steps</h2><p>Follow this checklist the first time you use the workbench. Start with paper trading; live orders are a separate, higher-risk setup.</p></div><span className="tag">QUICK START</span></div>
         <div className="guide-grid">
           <article className="guide-step"><span className="guide-number">01</span><div><b>Configure the server</b><p>In your local project, copy <code>.env.example</code> to <code>.env</code>, add your Kotak Neo API configuration and configure valid NSE instruments using exact pSymbol values from the Kotak scrip master. Never commit credentials.</p></div></article>
           <article className="guide-step"><span className="guide-number">02</span><div><b>Start the application</b><p>Run <code>npm install</code> and <code>npm run dev</code> from the project root. Keep the Node API server running while using the dashboard.</p></div></article>
@@ -317,7 +318,7 @@ export default function App() {
       </section>
 
       <section className="panel strategy-panel primary-workflow" id="automated-trading">
-        <div className="panel-heading"><div><span className="eyebrow">TRADING CONTROL</span><h2>Trading control center</h2><p>Choose the market universe, configure your stop-loss and start the strategy. Paper mode never sends broker orders.</p></div><div className="strategy-heading-actions"><span className={tradingConfig?.session?.running ? 'tag green' : 'tag'}>{tradingConfig?.session?.running ? 'STRATEGY RUNNING' : 'READY TO START'}</span></div></div>
+        <div className="panel-heading" onClick={event => { if (event.target.closest("button,a,input,select")) return; event.currentTarget.parentElement.classList.toggle("is-collapsed"); }}><div><span className="eyebrow">TRADING CONTROL</span><h2>Trading control center</h2><p>Choose the market universe, configure your stop-loss and start the strategy. Paper mode never sends broker orders.</p></div><div className="strategy-heading-actions"><span className={tradingConfig?.session?.running ? 'tag green' : 'tag'}>{tradingConfig?.session?.running ? 'STRATEGY RUNNING' : 'READY TO START'}</span></div></div>
         <div className="strategy-controls">
           <div className="strategy-field"><label>Execution mode</label><div className="mode-switch">
             <button type="button" className={tradingMode === 'PAPER' ? 'mode-option selected paper' : 'mode-option'} onClick={() => setTradingMode('PAPER')} disabled={!!tradingConfig?.session?.running}>Paper trading</button>
@@ -369,7 +370,7 @@ export default function App() {
           <div className="chart-foot"><span>● KOTAK NEO HISTORICAL</span><span>{chartCandles.length} candles · no synthetic prices</span></div>
         </div>
         <div className="panel signal-panel">
-          <div className="panel-heading"><div><span className="eyebrow">STRATEGY OUTPUT</span><h2>Live signals</h2><p>Rule-based candidates with quote validation</p></div><span className="tag green">{signals.length} FOUND</span></div>
+          <div className="panel-heading" onClick={event => { if (event.target.closest("button,a,input,select")) return; event.currentTarget.parentElement.classList.toggle("is-collapsed"); }}><div><span className="eyebrow">STRATEGY OUTPUT</span><h2>Live signals</h2><p>Rule-based candidates with quote validation</p></div><span className="tag green">{signals.length} FOUND</span></div>
           <div className="signal-list">
             {signals.slice(0,5).map(signal => <div className="signal-row" key={signal.symbol}><span className={signal.side === 'LONG' ? 'signal-side buy' : signal.side === 'SHORT' ? 'signal-side sell' : 'signal-side neutral'}>{signal.side}</span><div className="signal-detail"><b>{signal.symbol}</b><small>Entry ₹{money(signal.entryReference)} · SL ₹{money(signal.stopLossReference)} · TGT ₹{money(signal.targetReference)}</small></div><strong className="signal-score">{signal.score}%</strong></div>)}
             {!signals.length && <div className="empty-state"><b>No qualified signals yet</b><span>Validated candle history and a fresh Kotak quote are required before a candidate appears.</span></div>}
@@ -378,7 +379,7 @@ export default function App() {
         </div>
       </section>
       <section className="panel market-panel" id="market-monitor">
-        <div className="panel-heading"><div><h2>Market monitor</h2><p>Fresh Kotak quotes and rule-based technical candidates for the selected universe.</p></div><span className="tag green">{valid.length} FRESH QUOTES</span></div>
+        <div className="panel-heading" onClick={event => { if (event.target.closest("button,a,input,select")) return; event.currentTarget.parentElement.classList.toggle("is-collapsed"); }}><div><h2>Market monitor</h2><p>Fresh Kotak quotes and rule-based technical candidates for the selected universe.</p></div><span className="tag green">{valid.length} FRESH QUOTES</span></div>
         <div className="strategy-toggle-header"><div><b>Technical strategies</b><span>Switch each signal input on or off independently.</span></div><span className="tag">{Object.values(tradingConfig?.strategySettings || { EMA:true, VWAP:true, RSI:true, MACD:true, ADX:true }).filter(Boolean).length} / 5 ACTIVE</span></div>
         <div className="strategy-toggle-grid">
           {[
@@ -404,26 +405,41 @@ export default function App() {
         <div className="scanner-summary">
           <div><small>STOCKS CHECKED</small><b>{scanRows.length}</b></div>
           <div><small>QUALIFIED</small><b className="positive">{scanRows.filter(row => row.scanStatus === 'QUALIFIED').length}</b></div>
-          <div><small>REJECTED</small><b>{scanRows.filter(row => row.scanStatus !== 'QUALIFIED').length}</b></div>
+          <div><small>DATA UNAVAILABLE</small><b className="negative">{scanRows.filter(row => row.scanStatus === 'DATA_UNAVAILABLE' || row.dataError).length}</b></div>
+          <div><small>INSUFFICIENT DATA</small><b>{scanRows.filter(row => row.scanStatus === 'INSUFFICIENT_DATA').length}</b></div>
+          <div><small>FILTER REJECTIONS</small><b>{scanRows.filter(row => row.scanStatus === 'REJECTED').length}</b></div>
           <div><small>MIN SCORE</small><b>{tradingSettings.minSignalScore}/100</b></div>
         </div>
         {!scanRows.length && <div className="empty-state compact-empty"><b>No scan results yet</b><span>Connect Kotak Neo and run a scan to see every instrument, its score and rejection reason.</span></div>}
-        {!!scanRows.length && <div className="table-wrap scanner-table-wrap"><table><thead><tr><th>STOCK</th><th>LTP</th><th>CHANGE %</th><th>SCORE</th><th>SIDE</th><th>REL. VOL.</th><th>RSI</th><th>ADX</th><th>CANDLES</th><th>QUOTE</th><th>SCAN RESULT / REASON</th></tr></thead><tbody>{scanRows.map(row => {
+        {!!scanRows.length && <div className="scanner-card-list">{scanRows.map(row => {
           const liveQuote = market?.instruments?.find(item => item.symbol === row.symbol)?.quote || row.quote;
-          return <tr key={row.symbol}>
-            <td><b>{row.symbol}</b><small className="subcell">{row.label || 'Scanned'}</small></td>
-            <td>{money(liveQuote?.ltp)}</td>
-            <td className={Number(liveQuote?.changePercent)>=0?'positive':'negative'}>{liveQuote?.changePercent==null?'—':Number(liveQuote.changePercent).toFixed(2)+'%'}</td>
-            <td><span className={'scanner-score '+(Number(row.score)>=Number(tradingSettings.minSignalScore)?'score-pass':'score-low')}>{row.score ?? 0}/100</span></td>
-            <td className={row.side==='LONG'?'positive':row.side==='SHORT'?'negative':'muted'}>{row.side || '—'}</td>
-            <td>{row.volumeRatio==null?'—':Number(row.volumeRatio).toFixed(2)+'×'}</td>
-            <td>{row.indicators?.rsi14==null?'—':Number(row.indicators.rsi14).toFixed(1)}</td>
-            <td>{row.indicators?.adx14==null?'—':Number(row.indicators.adx14).toFixed(1)}</td>
-            <td>{row.candleCount ?? 0}</td>
-            <td><span className={liveQuote?.tradableForSignals?'status-open':'status-closed'}>{liveQuote?.dataQuality || 'NO QUOTE'}</span></td>
-            <td><span className={row.scanStatus==='QUALIFIED'?'positive':'negative'}>{row.scanStatus || 'PENDING'}</span><small className="scanner-reason">{(row.rejectionReasons || []).join(' ') || (row.scanStatus==='QUALIFIED'?'Passed signal filters.':'Waiting for scan.')}</small></td>
-          </tr>;
-        })}</tbody></table></div>}
+          const unavailable = row.scanStatus === 'DATA_UNAVAILABLE' || Boolean(row.dataError);
+          const insufficient = row.scanStatus === 'INSUFFICIENT_DATA';
+          const stateLabel = row.scanStatus === 'QUALIFIED' ? 'QUALIFIED' : unavailable ? 'DATA UNAVAILABLE' : insufficient ? 'INSUFFICIENT DATA' : 'FILTER REJECTED';
+          const reasons = unavailable ? [row.rejectionReasons?.find(reason => String(reason).startsWith('Historical data error:')) || row.dataError || 'Historical candle data could not be loaded.'] : row.rejectionReasons || [];
+          return <details className={'scanner-stock-card ' + (row.scanStatus === 'QUALIFIED' ? 'qualified' : unavailable ? 'unavailable' : '')} key={row.symbol}>
+            <summary>
+              <div className="scanner-stock-identity"><b>{row.symbol}</b><small>{row.label || 'Technical scan'}</small></div>
+              <span className={'scanner-state ' + (row.scanStatus === 'QUALIFIED' ? 'positive' : unavailable ? 'negative' : '')}>{stateLabel}</span>
+              <span className="scanner-card-metric"><small>LTP</small><b>₹{money(liveQuote?.ltp)}</b><em className={Number(liveQuote?.changePercent)>=0?'positive':'negative'}>{liveQuote?.changePercent==null?'—':Number(liveQuote.changePercent).toFixed(2)+'%'}</em></span>
+              <span className="scanner-card-metric"><small>SCORE</small><b>{unavailable || insufficient ? '—' : (row.score ?? 0) + '/100'}</b></span>
+              <span className="scanner-card-metric"><small>SIDE</small><b className={row.side==='LONG'?'positive':row.side==='SHORT'?'negative':''}>{unavailable || insufficient ? '—' : row.side || '—'}</b></span>
+              <span className="scanner-card-metric"><small>REL. VOL.</small><b>{row.volumeRatio==null?'—':Number(row.volumeRatio).toFixed(2)+'×'}</b></span>
+              <span className="scanner-expand-hint">Details <span>⌄</span></span>
+            </summary>
+            <div className="scanner-stock-details">
+              <div className="scanner-detail-grid">
+                <div><small>RSI (14)</small><b>{row.indicators?.rsi14==null?'—':Number(row.indicators.rsi14).toFixed(1)}</b></div>
+                <div><small>ADX (14)</small><b>{row.indicators?.adx14==null?'—':Number(row.indicators.adx14).toFixed(1)}</b></div>
+                <div><small>COMPLETED CANDLES</small><b>{row.candleCount ?? 0}</b></div>
+                <div><small>QUOTE QUALITY</small><b>{liveQuote?.dataQuality || 'NO QUOTE'}</b></div>
+                <div><small>FIRST CANDLE</small><b>{dateTime(row.diagnostics?.firstCandleAt)}</b></div>
+                <div><small>LAST COMPLETED</small><b>{dateTime(row.diagnostics?.lastCompletedCandleAt)}</b></div>
+              </div>
+              <p className="scanner-card-reason">{reasons.join(' ') || (row.scanStatus==='QUALIFIED'?'Passed all technical, volume and quote filters.':'No additional rejection details.')}</p>
+            </div>
+          </details>;
+        })}</div>}
         <div className="market-subheading"><b>Technical signals</b><span>{signals.length} candidates {signalUpdatedAt ? '· Updated ' + dateTime(signalUpdatedAt) : ''}</span></div>
         {signals.length === 0 && <div className="empty-state compact-empty"><b>No qualified signals yet</b><span>Signals need sufficient candle history, technical agreement and a fresh broker quote.</span></div>}
         {signals.length > 0 && <div className="table-wrap"><table><thead><tr><th>SYMBOL</th><th>DIRECTION</th><th>SCORE</th><th>ENTRY REF.</th><th>STOP</th><th>TARGET</th><th>R:R</th><th>QUOTE</th></tr></thead><tbody>{signals.map(signal => <tr key={signal.symbol}><td><b>{signal.symbol}</b><small className="subcell">{signal.label}</small></td><td className={signal.side === 'LONG' ? 'positive' : 'negative'}>{signal.side}</td><td>{signal.score}/100</td><td>{money(signal.entryReference)}</td><td>{money(signal.stopLossReference)}</td><td>{money(signal.targetReference)}</td><td>{signal.riskReward}</td><td>{signal.quoteQuality}</td></tr>)}</tbody></table></div>}
@@ -434,12 +450,12 @@ export default function App() {
 
       <section className="lower-grid">
         <section className="panel positions-panel" id="positions">
-          <div className="panel-heading"><div><span className="eyebrow">PAPER LEDGER</span><h2>Open positions</h2><p>{openTrades.length} open paper positions · {trades.length} total trades</p></div><span className="tag green">SIMULATED</span></div>
+          <div className="panel-heading" onClick={event => { if (event.target.closest("button,a,input,select")) return; event.currentTarget.parentElement.classList.toggle("is-collapsed"); }}><div><span className="eyebrow">PAPER LEDGER</span><h2>Open positions</h2><p>{openTrades.length} open paper positions · {trades.length} total trades</p></div><span className="tag green">SIMULATED</span></div>
           <div className="table-wrap"><table><thead><tr><th>SYMBOL</th><th>SIDE</th><th>ENTRY</th><th>QTY</th><th>STOP</th><th>TARGET</th><th>P&amp;L</th></tr></thead><tbody>{openTrades.slice(0,12).map(t=><tr key={t.id}><td><b>{t.symbol}</b></td><td>{t.side}</td><td>₹{money(t.entry)}</td><td>{t.quantity}</td><td>₹{money(t.stopLoss)}</td><td>₹{money(t.target)}</td><td className={(openPnlFor(t) ?? 0)>=0?'positive':'negative'}>{openPnlFor(t)==null?'—':'₹'+money(openPnlFor(t))}</td></tr>)}</tbody></table></div>
           {!trades.length && <div className="empty-state compact-empty"><b>No paper trades yet</b><span>Start paper trading to populate positions. Live broker positions are not shown in this ledger.</span></div>}
           <p className="form-hint">Paper ledger P&amp;L is simulated and is not broker-reconciled.</p>
         </section>
-        <section className="panel performance-panel" id="performance"><div className="panel-heading"><div><span className="eyebrow">PERFORMANCE</span><h2>Performance overview</h2><p>Filter past and current paper-trading performance by date range.</p></div></div>
+        <section className="panel performance-panel" id="performance"><div className="panel-heading" onClick={event => { if (event.target.closest("button,a,input,select")) return; event.currentTarget.parentElement.classList.toggle("is-collapsed"); }}><div><span className="eyebrow">PERFORMANCE</span><h2>Performance overview</h2><p>Filter past and current paper-trading performance by date range.</p></div></div>
                   <div className="analytics-toolbar"><div><b>Trading analytics</b><span>Closed-trade history plus mark-to-market for open paper positions.</span></div><select value={analyticsRange} onChange={e=>setAnalyticsRange(e.target.value)}><option value="TODAY">Today</option><option value="7D">Last 7 days</option><option value="30D">Last 30 days</option><option value="ALL">All history</option></select></div>
           <div className="analytics-kpis">
             <div><small>REALIZED P&amp;L</small><b className={analyticsRealized>=0?'positive':'negative'}>₹{money(analyticsRealized)}</b></div>
@@ -461,13 +477,13 @@ export default function App() {
         <summary><div><b>Advanced settings & diagnostics</b><span>Broker instrument mapping, custom symbols and manual simulation tools</span></div><span className="tag">OPTIONAL</span></summary>
         <div className="advanced-content">
           <section className="advanced-section">
-            <div className="panel-heading"><div><h2>Kotak instrument master</h2><p>Download the NSE cash scrip master to resolve exact Kotak pSymbol identifiers. NIFTY universe sync uses this mapping automatically.</p></div><button className="primary-button" onClick={refreshMaster} disabled={masterBusy || !status?.authenticated}>{masterBusy ? 'Refreshing…' : 'Refresh scrip master'}</button></div>
+            <div className="panel-heading" onClick={event => { if (event.target.closest("button,a,input,select")) return; event.currentTarget.parentElement.classList.toggle("is-collapsed"); }}><div><h2>Kotak instrument master</h2><p>Download the NSE cash scrip master to resolve exact Kotak pSymbol identifiers. NIFTY universe sync uses this mapping automatically.</p></div><button className="primary-button" onClick={refreshMaster} disabled={masterBusy || !status?.authenticated}>{masterBusy ? 'Refreshing…' : 'Refresh scrip master'}</button></div>
             {masterMessage && <div className="meta-line">{masterMessage}</div>}
             <label className="instrument-search">Search symbol or trading symbol<input value={instrumentQuery} onChange={e => searchMaster(e.target.value)} placeholder="e.g. RELIANCE, HDFCBANK" /></label>
             {instrumentResults.length > 0 && <div className="table-wrap"><table><thead><tr><th>SYMBOL</th><th>TRADING SYMBOL</th><th>pSymbol / NEO SYMBOL</th></tr></thead><tbody>{instrumentResults.slice(0,20).map(item => <tr key={item.pSymbol}><td>{item.symbol}</td><td>{item.tradingSymbol}</td><td><code>{item.neoSymbol}</code></td></tr>)}</tbody></table></div>}
           </section>
           <section className="advanced-section">
-            <div className="panel-heading"><div><h2>Manual paper trade</h2><p>For individual test orders only. Entry uses a verified Kotak LTP; no broker order is sent.</p></div><span className="tag green">SIMULATED ONLY</span></div>
+            <div className="panel-heading" onClick={event => { if (event.target.closest("button,a,input,select")) return; event.currentTarget.parentElement.classList.toggle("is-collapsed"); }}><div><h2>Manual paper trade</h2><p>For individual test orders only. Entry uses a verified Kotak LTP; no broker order is sent.</p></div><span className="tag green">SIMULATED ONLY</span></div>
             <form onSubmit={createPaperTrade}>
               <div className="form-row">
                 <label>Instrument<select value={paperSymbol} onChange={e => setPaperSymbol(e.target.value)} required><option value="">Select configured instrument</option>{(market?.instruments || []).map(item => <option key={item.symbol} value={item.symbol}>{item.symbol}</option>)}</select></label>
@@ -480,7 +496,7 @@ export default function App() {
             {paperMessage && <div className="meta-line">{paperMessage}</div>}
           </section>
           <section className="advanced-section diagnostics-section">
-            <div className="panel-heading"><div><h2>Connection diagnostics</h2><p>Use this section when troubleshooting broker connectivity or missing quotes.</p></div></div>
+            <div className="panel-heading" onClick={event => { if (event.target.closest("button,a,input,select")) return; event.currentTarget.parentElement.classList.toggle("is-collapsed"); }}><div><h2>Connection diagnostics</h2><p>Use this section when troubleshooting broker connectivity or missing quotes.</p></div></div>
             <div className="diagnostic-grid"><div><small>API CONFIGURED</small><b>{status?.configured ? 'YES' : 'NO'}</b></div><div><small>SESSION</small><b>{status?.authenticated ? 'AUTHENTICATED' : 'NOT LOGGED IN'}</b></div><div><small>FRESH QUOTES</small><b>{valid.length}</b></div><div><small>REJECTED QUOTES</small><b>{invalid.length}</b></div></div>
             <p className="form-hint">Quote timestamps are validated before a quote can be used for signal generation or manual paper entries.</p>
           </section>
