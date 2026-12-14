@@ -8,7 +8,7 @@ export function normalizeStrategySettings(value = {}) {
   return Object.fromEntries(STRATEGY_KEYS.map(key => [key, typeof value[key] === 'boolean' ? value[key] : DEFAULT_STRATEGY_SETTINGS[key]]));
 }
 
-export function scoreInstrument(instrument = {}, strategySettings = DEFAULT_STRATEGY_SETTINGS) {
+export function scoreInstrument(instrument = {}, strategySettings = DEFAULT_STRATEGY_SETTINGS, minSignalScore = 80) {
   const enabled = normalizeStrategySettings(strategySettings);
   const enabledCount = STRATEGY_KEYS.filter(key => enabled[key]).length;
   if (!enabledCount) return { symbol: instrument.symbol || 'UNKNOWN', side: 'NEUTRAL', score: 0, label: 'ALL STRATEGIES DISABLED', reasons: [], indicators: null, executable: false, enabledStrategies: [] };
@@ -60,7 +60,7 @@ export function scoreInstrument(instrument = {}, strategySettings = DEFAULT_STRA
   const target = side === 'LONG' ? entry + atr * 2 : entry - atr * 2;
   return {
     symbol: instrument.symbol, sector: instrument.sector, side, score,
-    label: enabledCount < 3 ? 'NEED 3 ACTIVE STRATEGIES' : score >= 80 ? 'STRONG SETUP' : score >= 65 ? 'WATCH' : 'NO TRADE',
+    label: enabledCount < 3 ? 'NEED 3 ACTIVE STRATEGIES' : score >= Number(minSignalScore) ? 'STRONG SETUP' : score >= 65 ? 'WATCH' : 'NO TRADE',
     entryReference: Number(entry.toFixed(2)),
     stopLossReference: Number(stopLoss.toFixed(2)),
     targetReference: Number(target.toFixed(2)),
@@ -68,7 +68,7 @@ export function scoreInstrument(instrument = {}, strategySettings = DEFAULT_STRA
     reasons: side === 'NEUTRAL' ? [] : reasons[side],
     indicators: { rsi14: indicators.rsi14, adx14: indicators.adx14, vwap: indicators.vwap },
     volumeRatio: indicators.volumeSma20 > 0 ? Number((indicators.volume / indicators.volumeSma20).toFixed(2)) : null,
-    executable: enabledCount >= 3 && side !== 'NEUTRAL' && score >= 80,
+    executable: enabledCount >= 3 && side !== 'NEUTRAL' && score >= Number(minSignalScore),
     enabledStrategies: STRATEGY_KEYS.filter(key => enabled[key]),
     disclaimer: 'Rule-based technical ranking only. A score is not a probability or executable instruction. Validate live quote, candle close, liquidity, market regime and risk limits.'
   };
