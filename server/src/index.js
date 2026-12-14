@@ -16,7 +16,13 @@ const parseCandleEpoch = value => {
     const date = new Date(numeric < 1e11 ? numeric * 1000 : numeric);
     return Number.isFinite(date.getTime()) ? date.getTime() : null;
   }
-  const epoch = Date.parse(String(value ?? ''));
+  const raw = String(value ?? '').trim();
+  // Kotak timestamps without an explicit offset are exchange-local (IST).
+  const hasZone = /(?:Z|[+-]\\d{2}:?\\d{2})$/i.test(raw);
+  const normalized = !hasZone && /^\\d{4}-\\d{2}-\\d{2}[ T]\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?$/.test(raw)
+    ? `${raw.replace(' ', 'T')}+05:30`
+    : raw;
+  const epoch = Date.parse(normalized);
   return Number.isFinite(epoch) ? epoch : null;
 };
 
