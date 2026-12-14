@@ -4,7 +4,7 @@ export const TECHNICAL_ENGINE_VERSION = '2.0.0';
 export const TECHNICAL_TIMEFRAMES = Object.freeze(['5m', '15m', '1h']);
 const mean = values => values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
 const last = values => values.length ? values.at(-1) : null;
-const finite = value => Number.isFinite(Number(value));
+const finite = value => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value));
 const numberOrNull = value => finite(value) ? Number(value) : null;
 
 function epochOf(value) {
@@ -175,6 +175,8 @@ export function evaluateTechnicalSetup({ instrument = {}, candles5m = [], candle
   const obvSlope = obv.length >= 6 ? obv.at(-1) - obv.at(-6) : null;
   const roc10 = closes.length > 10 ? (price / closes.at(-11) - 1) * 100 : null;
   const bb = base.bollinger || {};
+  const priorChannelHigh = candles5m.length >= 21 ? Math.max(...candles5m.slice(-21, -1).map(c => c.high)) : null;
+  const priorChannelLow = candles5m.length >= 21 ? Math.min(...candles5m.slice(-21, -1).map(c => c.low)) : null;
   const bbBandwidthPct = finite(bb.upper) && finite(bb.lower) && price ? (bb.upper - bb.lower) / price * 100 : null;
   const divergence = detectDivergence(candles5m, rsiValues);
   const orb = openingRange(candles5m);
@@ -196,7 +198,7 @@ export function evaluateTechnicalSetup({ instrument = {}, candles5m = [], candle
     atr14: atr, atrPct, supertrend: st, rsi14, macdHistogram, stochasticRsi: stoch, roc10,
     adx14, plusDI14: numberOrNull(base.plusDI14), minusDI14: numberOrNull(base.minusDI14),
     vwap, vwapSlopePct, vwapDistanceAtr, relativeVolume, volumeExpansion, mfi14: mfi,
-    obvSlope, bollingerBandwidthPct: bbBandwidthPct, divergence, openingRange: orb,
+    obvSlope, bollingerBandwidthPct: bbBandwidthPct, divergence, openingRange: orb, donchianBreakout: price > Number(priorChannelHigh) ? 'BULLISH' : price < Number(priorChannelLow) ? 'BEARISH' : 'NONE',
     priceAction, relativeStrengthVsNiftyPct: relativeStrengthPct, sectorTrend: 'UNAVAILABLE_NO_SECTOR_INDEX_MAPPING'
   };
   const category = (name, weight, long, short) => ({ name, weight, long: Math.round(long * 100) / 100, short: Math.round(short * 100) / 100 });
@@ -214,8 +216,8 @@ export function evaluateTechnicalSetup({ instrument = {}, candles5m = [], candle
   const marketLong = (regime === 'BULLISH' ? 5 : 0) + (relativeStrengthPct != null && relativeStrengthPct > 0.1 ? 10 : 0);
   const marketShort = (regime === 'BEARISH' ? 5 : 0) + (relativeStrengthPct != null && relativeStrengthPct < -0.1 ? 10 : 0);
   categories.push(category('Market and relative strength', 15, marketLong, marketShort));
-  const priceLong = (orb.breakout === 'BULLISH' ? 6 : 0) + (higherHighs && higherLows ? 4 : 0) + (closeLocation >= 0.7 && bodyRatio >= 0.35 ? 3 : 0) + (price > Number(base.donchian20?.upper || Infinity) ? 2 : 0);
-  const priceShort = (orb.breakout === 'BEARISH' ? 6 : 0) + (lowerHighs && lowerLows ? 4 : 0) + (closeLocation <= 0.3 && bodyRatio >= 0.35 ? 3 : 0) + (price < Number(base.donchian20?.lower || -Infinity) ? 2 : 0);
+  const priceLong = (orb.breakout === 'BULLISH' ? 6 : 0) + (higherHighs && higherLows ? 4 : 0) + (closeLocation >= 0.7 && bodyRatio >= 0.35 ? 3 : 0) + (priorChannelHigh != null && price > priorChannelHigh ? 2 : 0);
+  const priceShort = (orb.breakout === 'BEARISH' ? 6 : 0) + (lowerHighs && lowerLows ? 4 : 0) + (closeLocation <= 0.3 && bodyRatio >= 0.35 ? 3 : 0) + (priorChannelLow != null && price < priorChannelLow ? 2 : 0);
   categories.push(category('Price action and breakout', 15, priceLong, priceShort));
   const volatilityLong = (adx14 >= 20 && base.plusDI14 > base.minusDI14 ? 5 : 0) + (atrPct >= 0.15 && atrPct <= 2.5 ? 3 : 0) + (bbBandwidthPct > 0.25 ? 2 : 0);
   const volatilityShort = (adx14 >= 20 && base.minusDI14 > base.plusDI14 ? 5 : 0) + (atrPct >= 0.15 && atrPct <= 2.5 ? 3 : 0) + (bbBandwidthPct > 0.25 ? 2 : 0);

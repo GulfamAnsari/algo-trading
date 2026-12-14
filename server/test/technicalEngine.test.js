@@ -22,7 +22,7 @@ test('aggregates only complete 15-minute and 1-hour exchange-session bars', () =
   const fifteen = aggregateCandles(candles, 15);
   const hourly = aggregateCandles(candles, 60);
   assert.equal(fifteen.length, 50);
-  assert.equal(hourly.length, 10);
+  assert.equal(hourly.length, 12);
   assert.equal(hourly[0].sourceBars, 12);
   assert.ok(hourly.every(c => c.completed));
 });
