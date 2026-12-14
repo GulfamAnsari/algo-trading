@@ -114,7 +114,9 @@ export async function getKotakHistorical({ exchange = 'nse_cm', token, fromDate,
   if (!Number.isFinite(from) || !Number.isFinite(to) || days < 0) throw new Error('Invalid date range.');
   const maxDays = ['1min','3min','5min'].includes(interval) ? 30 : ['10min','15min'].includes(interval) ? 60 : ['30min','60min'].includes(interval) ? 90 : 180;
   if (days > maxDays) throw new Error(`Date range exceeds Kotak Neo's ${maxDays}-day limit for ${interval} candles.`);
-  if (!/^[A-Za-z0-9_-]+$/.test(String(token))) throw new Error('Invalid instrument token.');
+  // Kotak index identifiers are case-sensitive names (for example, `Nifty 50`),
+  // while equity instruments normally use compact pSymbol tokens. Spaces are valid.
+  if (!/^[A-Za-z0-9 _.-]+$/.test(String(token).trim())) throw new Error('Invalid instrument token. Use a Kotak scrip-master token or exact supported index name.');
   const query = new URLSearchParams({ neosymbol: `${exchange}|${token}`, fromdate: fromDate, todate: toDate, interval });
   return marketGet(`market-data/1.0/historical/details?${query.toString()}`);
 }
