@@ -31,3 +31,13 @@ test('risk engine calculates position size and rejects invalid long geometry', (
   const bad = validatePaperOrder({ symbol: 'TEST', side: 'BUY', entry: 100, stopLoss: 102, target: 105 }, settings, [], []);
   assert.equal(bad.valid, false);
 });
+
+test('resets VWAP at the start of a new trading session', () => {
+  const candles = Array.from({ length: 40 }, (_, i) => {
+    const day = i < 20 ? '2026-12-11' : '2026-12-14';
+    const price = i < 20 ? 100 : 200;
+    return { time: new Date(`${day}T09:${String(15 + (i % 20) * 5).padStart(2, '0')}:00+05:30`).toISOString(), open: price, high: price, low: price, close: price, volume: 1000 };
+  });
+  const snapshot = calculateIndicators(candles);
+  assert.equal(snapshot.vwap, 200);
+});
