@@ -382,3 +382,32 @@ footer{border-top-color:#1d2c40}
 .technical-engine-row.v2-engine-perfect>summary>b{color:#8ff5ce}
 .technical-engine-row.v2-engine-perfect>summary:after{color:#8ff5ce}
 .technical-engine-row.v2-engine-perfect[open]{border-color:#36d6a0;background:linear-gradient(105deg,rgba(16,75,56,.28),rgba(11,20,33,.98))}
+
+/* Scanner trade levels and explicit paper-order confirmation */
+.scanner-order-btn {
+  border: 0; border-radius: 7px; padding: 7px 10px; color: #fff; font-size: 11px;
+  font-weight: 800; letter-spacing: .02em; cursor: pointer; white-space: nowrap;
+}
+.scanner-order-btn.buy { background: #16834b; }
+.scanner-order-btn.sell { background: #c13c43; }
+.scanner-order-btn:disabled { opacity: .55; cursor: not-allowed; }
+.scanner-order-backdrop {
+  position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center;
+  padding: 20px; background: rgba(10, 16, 25, .62); backdrop-filter: blur(3px);
+}
+.scanner-order-modal {
+  width: min(520px, 100%); padding: 22px; border: 1px solid var(--border, #dfe5ec);
+  border-radius: 14px; background: var(--panel, #fff); color: var(--text, #17212f);
+  box-shadow: 0 24px 80px rgba(0,0,0,.28);
+}
+.scanner-order-modal-head, .scanner-order-actions { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.scanner-order-modal-head h3 { margin: 5px 0; font-size: 21px; }
+.scanner-order-modal-head p, .scanner-order-disclaimer { margin: 5px 0 0; color: var(--muted, #64748b); font-size: 12px; line-height: 1.55; }
+.scanner-order-levels { display:grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap:10px; margin:20px 0 14px; }
+.scanner-order-levels > div { padding:12px; border:1px solid var(--border, #dfe5ec); border-radius:9px; }
+.scanner-order-levels small { display:block; color:var(--muted,#64748b); font-size:10px; font-weight:700; margin-bottom:5px; }
+.scanner-order-levels b { font-size:15px; }
+.scanner-order-disclaimer { padding:12px; border-radius:8px; background:var(--surface,#f5f7fa); }
+.scanner-order-actions { justify-content:flex-end; margin-top:18px; }
+.scanner-order-message { margin-top:12px; font-size:12px; color:var(--muted,#64748b); }
+.scanner-factor-table .scanner-order-btn { min-width:92px; }
