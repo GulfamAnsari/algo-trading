@@ -639,47 +639,80 @@ async function markToMarketPaperTrades({ tradeIds = null, forceExit = false, exi
   const configured = getConfiguredInstruments();
   const symbols = new Map(configured.map(item => [item.symbol, item]));
   const needed = [...new Set(openTrades.map(item => item.symbol))].map(symbol => symbols.get(symbol)).filter(Boolean);
-  if (!needed.length) return { checked: openTrades.length, closed: [], skipped: openTrades.map(t => ({ id: t.id, symbol: t.symbol, reason: 'No configured Kotak instrument mapping.' })), warning: 'Open paper trades have no matching configured Kotak instruments.' };
-  const response = await getKotakQuotes(needed.map(item => item.neoSymbol), 'all');
   const receivedAt = new Date().toISOString();
-  const quotes = extractKotakQuoteRows(response).map(row => normalizeKotakQuote(row, receivedAt));
-  const quoteBySymbol = new Map(needed.map(item => {
-    const quote = quotes.find(q => q.instrumentToken === item.neoSymbol.split('|')[1] || q.symbol === item.symbol);
-    return [item.symbol, quote];
-  }));
+  const quoteBySymbol = new Map();
+  let quoteFetchError = null;
+  if (needed.length) {
+    try {
+      const response = await getKotakQuotes(needed.map(item => item.neoSymbol), 'all');
+      const quotes = extractKotakQuoteRows(response).map(row => normalizeKotakQuote(row, receivedAt));
+      for (const item of needed) {
+        const quote = quotes.find(q => q.instrumentToken === item.neoSymbol.split('|')[1] || q.symbol === item.symbol);
+        quoteBySymbol.set(item.symbol, quote);
+      }
+    } catch (error) {
+      quoteFetchError = error?.message || 'Kotak quote request failed.';
+    }
+  } else if (!forceExit) {
+    return { checked: openTrades.length, closed: [], skipped: openTrades.map(t => ({ id: t.id, symbol: t.symbol, reason: 'No configured Kotak instrument mapping.' })), warning: 'Open paper trades have no matching configured Kotak instruments.' };
+  }
   const closed = [], skipped = [];
   for (const trade of openTrades) {
     const quote = quoteBySymbol.get(trade.symbol);
-    if (!quote?.tradableForSignals) {
-      skipped.push({ id: trade.id, symbol: trade.symbol, reason: 'Fresh verified Kotak quote unavailable; position left open.' });
+    const usableQuotePrice = Number(quote?.ltp);
+    const hasQuotePrice = Number.isFinite(usableQuotePrice) && usableQuotePrice > 0;
+    if (!forceExit && !quote?.tradableForSignals) {
+      skipped.push({ id: trade.id, symbol: trade.symbol, reason: quoteFetchError || 'Fresh verified Kotak quote unavailable; position remains open for automatic stop/target monitoring.' });
       continue;
     }
-    const hitStop = trade.side === 'BUY' ? quote.ltp <= trade.stopLoss : quote.ltp >= trade.stopLoss;
-    const hitTarget = trade.side === 'BUY' ? quote.ltp >= trade.target : quote.ltp <= trade.target;
-    if (!forceExit && !hitStop && !hitTarget) {
-      trade.unrealizedPnl = Number(((trade.side === 'BUY' ? quote.ltp - trade.entry : trade.entry - quote.ltp) * trade.quantity).toFixed(2));
-      trade.markPrice = quote.ltp;
-      trade.markedAt = receivedAt;
+    if (!forceExit && hasQuotePrice) {
+      const hitStop = trade.side === 'BUY' ? usableQuotePrice <= trade.stopLoss : usableQuotePrice >= trade.stopLoss;
+      const hitTarget = trade.side === 'BUY' ? usableQuotePrice >= trade.target : usableQuotePrice <= trade.target;
+      if (!hitStop && !hitTarget) {
+        trade.unrealizedPnl = Number(((trade.side === 'BUY' ? usableQuotePrice - trade.entry : trade.entry - usableQuotePrice) * trade.quantity).toFixed(2));
+        trade.markPrice = usableQuotePrice;
+        trade.markedAt = receivedAt;
+        continue;
+      }
+      trade.exit = usableQuotePrice;
+      trade.exitReason = hitStop ? 'STOP_LOSS' : 'TARGET';
+      trade.exitSource = 'KOTAK_NEO';
+      trade.exitPriceQuality = quote.tradableForSignals ? 'VERIFIED' : 'UNVERIFIED';
+      trade.exitQuoteTimestamp = quote.sourceTimestamp || receivedAt;
+    } else if (forceExit) {
+      // Paper exits are ledger simulations, not broker orders. Never leave a
+      // manually closed paper position open just because Kotak is unavailable.
+      if (hasQuotePrice) {
+        trade.exit = usableQuotePrice;
+        trade.exitSource = 'KOTAK_NEO';
+        trade.exitPriceQuality = quote.tradableForSignals ? 'VERIFIED' : 'STALE_OR_UNVERIFIED';
+        trade.exitQuoteTimestamp = quote.sourceTimestamp || receivedAt;
+      } else {
+        const fallback = [trade.markPrice, trade.lastPrice, trade.ltp, trade.entry].map(Number).find(value => Number.isFinite(value) && value > 0);
+        trade.exit = fallback;
+        trade.exitSource = Number.isFinite(Number(trade.markPrice)) && Number(trade.markPrice) > 0 ? 'LAST_RECORDED_MARK' : 'ENTRY_PRICE_FALLBACK';
+        trade.exitPriceQuality = 'FALLBACK_ESTIMATE';
+        trade.exitQuoteTimestamp = trade.markedAt || trade.quoteTimestamp || trade.createdAt || null;
+        trade.exitPriceWarning = quoteFetchError || 'No usable Kotak quote; fallback price used for paper-ledger closure.';
+      }
+      trade.exitReason = exitReason;
+    } else {
       continue;
     }
-    trade.exit = quote.ltp;
     trade.pnl = Number(((trade.side === 'BUY' ? trade.exit - trade.entry : trade.entry - trade.exit) * trade.quantity).toFixed(2));
     trade.pnlPercent = Number((trade.pnl / (trade.entry * trade.quantity) * 100).toFixed(2));
     trade.status = 'CLOSED';
-    trade.exitReason = forceExit ? exitReason : hitStop ? 'STOP_LOSS' : 'TARGET';
     trade.closedAt = receivedAt;
     trade.updatedAt = receivedAt;
-    trade.exitSource = 'KOTAK_NEO';
-    trade.exitQuoteTimestamp = quote.sourceTimestamp || receivedAt;
     closed.push(trade);
   }
   await writeJson('trades.json', trades);
   if (closed.length) {
     const orders = await readJson('orders.json', []);
-    for (const trade of closed) orders.unshift({ id: crypto.randomUUID(), tradeId: trade.id, symbol: trade.symbol, side: trade.side === 'BUY' ? 'SELL' : 'BUY', type: 'PAPER_EXIT', status: 'SIMULATED_FILLED', quantity: trade.quantity, price: trade.exit, reason: trade.exitReason, createdAt: receivedAt });
+    for (const trade of closed) orders.unshift({ id: crypto.randomUUID(), tradeId: trade.id, symbol: trade.symbol, side: trade.side === 'BUY' ? 'SELL' : 'BUY', type: 'PAPER_EXIT', status: 'SIMULATED_FILLED', quantity: trade.quantity, price: trade.exit, reason: trade.exitReason, priceQuality: trade.exitPriceQuality, priceSource: trade.exitSource, createdAt: receivedAt });
     await writeJson('orders.json', orders);
   }
-  return { checked: openTrades.length, closed, skipped, mode: 'PAPER', provider: 'KOTAK_NEO', timestampValidated: true, timestamp: receivedAt };
+  return { checked: openTrades.length, closed, skipped, mode: 'PAPER', provider: 'KOTAK_NEO', quoteFetchError, timestamp: receivedAt };
 }
 
 app.post('/api/paper/monitor', async (_req, res, next) => {
