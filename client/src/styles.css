@@ -290,3 +290,8 @@ footer{border-top-color:#1d2c40}
 .scanner-telemetry b{color:#dce8f6;font-weight:600;margin-right:4px}
 .scanner-telemetry span{padding:4px 7px;border-radius:5px;background:#142338}
 @media(max-width:650px){.scanner-stock-card>summary .scanner-expand-hint{display:block}.scanner-telemetry{gap:6px}}
+
+.advanced-section.is-collapsed>:not(.panel-heading){display:none!important}
+.advanced-section .panel-heading{cursor:pointer;user-select:none}
+.advanced-section.is-collapsed .panel-heading{margin-bottom:0}
+@media(max-width:650px){.scanner-stock-card>summary .scanner-expand-hint{display:block}.scanner-stock-card>summary .scanner-card-metric:nth-of-type(n+4){display:none}}
