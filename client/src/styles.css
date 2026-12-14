@@ -295,3 +295,5 @@ footer{border-top-color:#1d2c40}
 .advanced-section .panel-heading{cursor:pointer;user-select:none}
 .advanced-section.is-collapsed .panel-heading{margin-bottom:0}
 @media(max-width:650px){.scanner-stock-card>summary .scanner-expand-hint{display:block}.scanner-stock-card>summary .scanner-card-metric:nth-of-type(n+4){display:none}}
+
+.scanner-factor-table-wrap{max-height:420px;overflow:auto;margin:10px 0 14px;border:1px solid #26384d;border-radius:8px}.scanner-factor-table{width:100%;min-width:1120px;border-collapse:collapse}.scanner-factor-table th,.scanner-factor-table td{padding:10px 9px;border-bottom:1px solid #203047;text-align:left;white-space:nowrap;font-size:9px}.scanner-factor-table th{position:sticky;top:0;background:#142338;color:#91a7bf;z-index:1;font:8px 'DM Mono';letter-spacing:.4px}.scanner-factor-table td{color:#d6e1ef}
