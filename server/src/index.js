@@ -447,12 +447,33 @@ app.get('/api/signals', async (_req, res, next) => {
       const marketAllowed = marketRegimeAllows(marketRegime, item.side, item.score, tradingSettings.minSignalScore);
       const rejectedItem = rejectedBySymbol.get(item.symbol);
       const quoteReason = !quote?.tradableForSignals ? `Quote ${quote?.dataQuality || 'UNAVAILABLE'}; ${quoteError ? `Kotak quote request failed: ${quoteError}` : 'quote is not eligible for signal execution.'}` : null;
+      const technicalPassed = Boolean(item.executable);
+      const scorePassed = Number(item.score || 0) >= minSignalScore;
+      const entryQualityPassed = Number(item.entryQualityScore || 0) >= 60;
+      const volumePassed = item.volumeRatio != null && Number(item.volumeRatio) >= Number(tradingSettings.minVolumeMultiplier);
+      const directionEnabled = item.side === 'LONG' ? tradingSettings.allowLong !== false : item.side === 'SHORT' ? tradingSettings.allowShort !== false : false;
+      const marketGateApplicable = item.side === 'LONG' || item.side === 'SHORT';
+      const marketGatePassed = !marketGateApplicable ? false : marketAllowed;
+      const quotePassed = Boolean(quote?.tradableForSignals);
+      const rejectionReasons = [...new Set([...(rejectedItem?.rejectionReasons || []), ...(quoteReason && !rejectedItem?.rejectionReasons?.some(reason => reason.toLowerCase().includes('quote')) ? [quoteReason] : [])])];
+      const rejectionCategories = [
+        ...(!technicalPassed ? ['TECHNICAL_SETUP'] : []),
+        ...(!scorePassed ? ['MINIMUM_SCORE'] : []),
+        ...(technicalPassed && !entryQualityPassed ? ['ENTRY_QUALITY'] : []),
+        ...(item.timeframeReady === false ? ['TIMEFRAME_CONFIRMATION'] : []),
+        ...(item.side === 'LONG' && tradingSettings.allowLong === false || item.side === 'SHORT' && tradingSettings.allowShort === false ? ['DIRECTION_DISABLED'] : []),
+        ...(marketGateApplicable && !marketGatePassed ? ['MARKET_REGIME'] : []),
+        ...(!volumePassed ? ['RELATIVE_VOLUME'] : []),
+        ...(!quotePassed ? ['FRESH_QUOTE'] : [])
+      ];
       return {
         ...item,
         scanStatus: qualified ? 'QUALIFIED' : item.dataError ? 'DATA_UNAVAILABLE' : (!item.timeframeReady || item.label === 'INSUFFICIENT VALIDATED CANDLES') ? 'INSUFFICIENT_DATA' : 'REJECTED',
         marketRegime: marketRegime.regime, marketRegimeAllowed: marketAllowed,
-        marketRegimeReason: marketRegime.status !== 'AVAILABLE' ? 'Index regime unavailable; entries blocked.' : !marketAllowed ? (marketRegime.regime === 'SIDEWAYS' ? 'Sideways regime requires a higher stock score.' : 'Stock direction conflicts with NIFTY 50.') : 'Aligned with NIFTY 50 regime.',
-        rejectionReasons: [...(rejectedItem?.rejectionReasons || []), ...(quoteReason && !rejectedItem?.rejectionReasons?.some(reason => reason.includes('quote')) ? [quoteReason] : [])],
+        marketRegimeReason: marketRegime.status !== 'AVAILABLE' ? 'FAIL_CLOSED: NIFTY 50 index regime unavailable; entries are blocked.' : !marketAllowed ? (marketRegime.regime === 'SIDEWAYS' ? 'SIDEWAYS_FILTER: score must be at least max(90, configured minimum + 10).' : `COUNTER_TREND: ${item.side} setup conflicts with NIFTY 50 ${marketRegime.regime}.`) : 'ALIGNED: stock direction agrees with NIFTY 50.',
+        qualification: { technicalPassed, scorePassed, minimumScore: minSignalScore, entryQualityPassed, entryQualityScore: item.entryQualityScore ?? null, volumePassed, volumeRatio: item.volumeRatio ?? null, minimumVolumeRatio: Number(tradingSettings.minVolumeMultiplier), directionEnabled, marketGateApplicable, marketGatePassed, quotePassed, quoteQuality: quote?.dataQuality || 'MISSING', rejectionCategories },
+        rejectionCategories,
+        rejectionReasons,
         quote: quote ? {
           ltp: quote.ltp, change: quote.change, changePercent: quote.changePercent,
           volume: quote.volume, sourceTimestamp: quote.sourceTimestamp,
