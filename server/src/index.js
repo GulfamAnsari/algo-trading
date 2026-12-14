@@ -9,6 +9,7 @@ import { kotakStatus, loginKotakNeo, getKotakQuotes, getKotakHistorical, getKota
 import { getConfiguredInstruments, normalizeKotakQuote, extractKotakQuoteRows } from './market.js';
 import { refreshKotakNseMaster, searchKotakNseMaster, refreshNiftyUniverses } from './instrumentMaster.js';
 import { armLiveTrading, disarmLiveTrading, liveTradingStatus, requireLiveTradingArmed } from './liveGate.js';
+import { createHistoricalDataLoader } from './historicalData.js';
 
 const parseCandleEpoch = value => {
   if (typeof value === 'number' || /^\d+(\.\d+)?$/.test(String(value ?? '').trim())) {
@@ -25,6 +26,13 @@ const parseCandleEpoch = value => {
   const epoch = Date.parse(normalized);
   return Number.isFinite(epoch) ? epoch : null;
 };
+
+const loadHistoricalCandles = createHistoricalDataLoader({
+  fetchCandles: getKotakHistorical,
+  minIntervalMs: 350,
+  cacheTtlMs: 4 * 60 * 1000,
+  maxRetries: 3
+});
 
 const app = express();
 const PORT = Number(process.env.PORT || 4000);
@@ -312,7 +320,8 @@ app.get('/api/signals', async (_req, res, next) => {
       const results = await Promise.all(batch.map(async instrument => {
         try {
           const token = instrument.neoSymbol.split('|')[1];
-          const response = await getKotakHistorical({ exchange: 'nse_cm', token, fromDate, toDate, interval: '5min' });
+          const request = { exchange: 'nse_cm', token, fromDate, toDate, interval: '5min' };
+          const response = await loadHistoricalCandles(`${token}:${fromDate}:${toDate}:5min`, request);
           const rows = response?.data?.candles;
           if (!Array.isArray(rows)) throw new Error('No historical candles returned.');
           const candles = rows.map(row => {
@@ -380,10 +389,10 @@ app.get('/api/signals', async (_req, res, next) => {
       ...output.filter(item => !item.executable || item.score < Number(tradingSettings.minSignalScore) || (item.side === 'LONG' ? tradingSettings.allowLong === false : tradingSettings.allowShort === false) || (item.volumeRatio == null || item.volumeRatio < Number(tradingSettings.minVolumeMultiplier))).map(item => ({ ...item, rejectionReasons: [
         ...(item.rejectionReasons || []),
         !item.executable && !item.rejectionReasons?.length ? item.label : null,
-        item.score < Number(tradingSettings.minSignalScore) ? `Score ${item.score} is below minimum ${tradingSettings.minSignalScore}.` : null,
+        item.indicators && item.score < Number(tradingSettings.minSignalScore) ? `Score ${item.score} is below minimum ${tradingSettings.minSignalScore}.` : null,
         item.side === 'LONG' && tradingSettings.allowLong === false ? 'Long entries are disabled.' : null,
         item.side === 'SHORT' && tradingSettings.allowShort === false ? 'Short entries are disabled.' : null,
-        item.volumeRatio == null ? 'Relative volume unavailable: 20 prior completed candles are required.' : item.volumeRatio < Number(tradingSettings.minVolumeMultiplier) ? `Volume ratio ${item.volumeRatio}× is below minimum ${tradingSettings.minVolumeMultiplier}×.` : null
+        item.indicators && item.volumeRatio == null ? 'Relative volume unavailable: 20 prior completed candles are required.' : item.indicators && item.volumeRatio < Number(tradingSettings.minVolumeMultiplier) ? `Volume ratio ${item.volumeRatio}× is below minimum ${tradingSettings.minVolumeMultiplier}×.` : null
       ].filter(Boolean) })),
       ...blockedByQuote
     ];
