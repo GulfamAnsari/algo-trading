@@ -22,6 +22,7 @@ test('serializes duplicate historical requests and caches successful candles', a
 
 test('retries Kotak historical rate-limit responses with exponential backoff', async () => {
   let calls = 0;
+  let clock = 1000;
   const waits = [];
   const load = createHistoricalDataLoader({
     fetchCandles: async () => {
@@ -31,8 +32,9 @@ test('retries Kotak historical rate-limit responses with exponential backoff', a
     },
     minIntervalMs: 0,
     maxRetries: 3,
-    baseRateLimitCooldownMs: 0,
-    sleep: async ms => { waits.push(ms); }
+    baseRateLimitCooldownMs: 1000,
+    now: () => clock,
+    sleep: async ms => { waits.push(ms); clock += ms; }
   });
   const result = await load('RATE', {});
   assert.deepEqual(result, { data: { candles: [] } });
