@@ -363,13 +363,17 @@ app.get('/api/signals', async (_req, res, next) => {
     const signals = candidates.map(signal => {
       const instrument = instruments.find(item => item.symbol === signal.symbol);
       const quote = quotes.find(item => item.instrumentToken === instrument?.neoSymbol.split('|')[1] || item.symbol === signal.symbol);
-      if (!quote?.tradableForSignals) { const blocked = { ...signal, executable: false, label: 'BLOCKED: QUOTE NOT FRESH', quoteQuality: quote?.dataQuality || 'MISSING', rejectionReasons: [`Kotak quote is missing or not fresh (${quote?.dataQuality || 'MISSING'}).`] }; blockedByQuote.push(blocked); return blocked; }
+      if (!quote?.tradableForSignals) {
+        const blocked = { ...signal, executable: false, label: 'BLOCKED: QUOTE NOT FRESH', quoteQuality: quote?.dataQuality || 'MISSING', rejectionReasons: [`Kotak quote is missing or not fresh (${quote?.dataQuality || 'MISSING'}).`] };
+        blockedByQuote.push(blocked);
+        return blocked;
+      }
       const direction = signal.side === 'LONG' ? 1 : -1;
       const atrDistance = Math.abs(signal.entryReference - signal.stopLossReference);
       const entry = quote.ltp;
-      return { ...signal, side: signal.side, orderSide: direction > 0 ? 'BUY' : 'SELL', entryReference: entry, stopLossReference: Number((entry - direction * atrDistance).toFixed(2)), targetReference: Number((entry + direction * atrDistance * 1.6667).toFixed(2)), quoteTimestamp: quote.sourceTimestamp, quoteQuality: quote.dataQuality, executable: true };
+      return { ...signal, orderSide: direction > 0 ? 'BUY' : 'SELL', entryReference: entry, stopLossReference: Number((entry - direction * atrDistance).toFixed(2)), targetReference: Number((entry + direction * atrDistance * 1.6667).toFixed(2)), quoteTimestamp: quote.sourceTimestamp, quoteQuality: quote.dataQuality, executable: true };
     });
-    res.json({ provider: 'KOTAK_NEO', universe: requestedUniverse, timeframe: '5min', generatedAt: new Date().toISOString(), count: signals.length, signals: signals.sort((a,b) => b.score-a.score), rejected: [
+    const rejected = [
       ...output.filter(item => !item.executable || item.score < Number(tradingSettings.minSignalScore) || (item.side === 'LONG' ? tradingSettings.allowLong === false : tradingSettings.allowShort === false) || (item.volumeRatio == null || item.volumeRatio < Number(tradingSettings.minVolumeMultiplier))).map(item => ({ ...item, rejectionReasons: [
         ...(item.rejectionReasons || []),
         !item.executable && !item.rejectionReasons?.length ? item.label : null,
@@ -379,7 +383,27 @@ app.get('/api/signals', async (_req, res, next) => {
         item.volumeRatio == null ? 'Relative volume unavailable: 20 prior completed candles are required.' : item.volumeRatio < Number(tradingSettings.minVolumeMultiplier) ? `Volume ratio ${item.volumeRatio}× is below minimum ${tradingSettings.minVolumeMultiplier}×.` : null
       ].filter(Boolean) })),
       ...blockedByQuote
-    ], failures });
+    ];
+    const rejectedBySymbol = new Map(rejected.map(item => [item.symbol, item]));
+    const qualifiedBySymbol = new Map(signals.filter(item => item.executable).map(item => [item.symbol, item]));
+    const scanned = output.map(item => {
+      const instrument = instruments.find(entry => entry.symbol === item.symbol);
+      const quote = quotes.find(entry => entry.instrumentToken === instrument?.neoSymbol.split('|')[1] || entry.symbol === item.symbol) || null;
+      const qualified = qualifiedBySymbol.get(item.symbol);
+      const rejectedItem = rejectedBySymbol.get(item.symbol);
+      const quoteReason = !quote?.tradableForSignals ? `Quote ${quote?.dataQuality || 'MISSING'}; quote is not eligible for signal execution.` : null;
+      return {
+        ...item,
+        scanStatus: qualified ? 'QUALIFIED' : 'REJECTED',
+        rejectionReasons: [...(rejectedItem?.rejectionReasons || []), ...(quoteReason && !rejectedItem?.rejectionReasons?.some(reason => reason.includes('quote')) ? [quoteReason] : [])],
+        quote: quote ? {
+          ltp: quote.ltp, change: quote.change, changePercent: quote.changePercent,
+          volume: quote.volume, sourceTimestamp: quote.sourceTimestamp,
+          dataQuality: quote.dataQuality, tradableForSignals: quote.tradableForSignals
+        } : null
+      };
+    });
+    res.json({ provider: 'KOTAK_NEO', universe: requestedUniverse, timeframe: '5min', generatedAt: new Date().toISOString(), count: signals.filter(item => item.executable).length, scannedCount: scanned.length, scanned, signals: signals.filter(item => item.executable).sort((a,b) => b.score-a.score), rejected, failures });
   } catch (e) { next(e); }
 });
 app.post('/api/trading/universes/refresh', async (_req, res, next) => {
