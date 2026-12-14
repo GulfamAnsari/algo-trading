@@ -57,6 +57,9 @@ export default function App() {
   const [scannerOrder, setScannerOrder] = useState(null);
   const [scannerOrderBusy, setScannerOrderBusy] = useState(false);
   const [scannerOrderMessage, setScannerOrderMessage] = useState('');
+  const [exitingTradeId, setExitingTradeId] = useState('');
+  const [exitAllBusy, setExitAllBusy] = useState(false);
+  const [exitMessage, setExitMessage] = useState('');
 
   const refresh = useCallback(async () => {
     setLoading(true); setError('');
@@ -96,6 +99,28 @@ export default function App() {
     const timer = window.setInterval(refresh, 15000);
     return () => window.clearInterval(timer);
   }, [refresh]);
+
+  const exitPaperTrade = async trade => {
+    if (!window.confirm('Exit ' + trade.symbol + ' at the latest verified Kotak market price?')) return;
+    setExitingTradeId(trade.id); setExitMessage('');
+    try {
+      const result = await api.closeTrade(trade.id);
+      setExitMessage(trade.symbol + ' exited at ₹' + money(result.trade.exit) + ' · P&L ₹' + money(result.trade.pnl) + ' (' + Number(result.trade.pnlPercent || 0).toFixed(2) + '%).');
+      await refresh();
+    } catch (e) { setExitMessage(e.message || 'Could not exit the selected trade.'); }
+    finally { setExitingTradeId(''); }
+  };
+
+  const exitAllPaperTrades = async () => {
+    if (!openTrades.length || !window.confirm('Exit all ' + openTrades.length + ' open paper positions at their latest verified Kotak market prices?')) return;
+    setExitAllBusy(true); setExitMessage('');
+    try {
+      const result = await api.closeAllTrades();
+      setExitMessage('Exit all completed: ' + result.closed.length + ' closed, ' + result.skipped.length + ' left open because a fresh verified quote was unavailable.');
+      await refresh();
+    } catch (e) { setExitMessage(e.message || 'Exit all could not be completed.'); }
+    finally { setExitAllBusy(false); }
+  };
 
   const createPaperTrade = async event => {
     event.preventDefault(); setPaperBusy(true); setPaperMessage('');
@@ -290,6 +315,7 @@ export default function App() {
   analyticsClosed.forEach(t=>{const key=new Date(t.closedAt||t.createdAt).toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'}); dailyPerformanceMap.set(key,(dailyPerformanceMap.get(key)||0)+Number(t.pnl||0));});
   const dailyPerformance = [...dailyPerformanceMap.entries()].sort((a,b)=>b[0].localeCompare(a[0])).slice(0,14);
   const openPnlFor = t => { const q=marketBySymbol.get(t.symbol); return q?.tradableForSignals ? Number(((t.side==='BUY'?q.ltp-t.entry:t.entry-q.ltp)*t.quantity).toFixed(2)) : null; };
+  const openPnlPctFor = t => { const value=openPnlFor(t); const exposure=Number(t.entry)*Number(t.quantity); return value==null || !Number.isFinite(exposure) || exposure<=0 ? null : Number((value/exposure*100).toFixed(2)); };
 
   const sortedInstruments = [...(market?.instruments || [])].sort((a,b)=>{
     const get = item => stockSort.key === 'symbol' ? item.symbol : stockSort.key === 'ltp' ? Number(item.quote?.ltp ?? -Infinity) : stockSort.key === 'volume' ? Number(item.quote?.volume ?? -Infinity) : Number(item.quote?.changePercent ?? -Infinity);
@@ -539,10 +565,10 @@ export default function App() {
 
       <section className="lower-grid">
         <section className="panel positions-panel" id="positions">
-          <div className="panel-heading" onClick={event => { if (event.target.closest("button,a,input,select")) return; event.currentTarget.parentElement.classList.toggle("is-collapsed"); }}><div><span className="eyebrow">PAPER LEDGER</span><h2>Open positions</h2><p>{openTrades.length} open paper positions · {trades.length} total trades</p></div><span className="tag green">SIMULATED</span></div>
-          <div className="table-wrap"><table><thead><tr><th>SYMBOL</th><th>ORDER SIDE</th><th>SIGNAL SCORE</th><th>RSI</th><th>ADX</th><th>REL. VOL.</th><th>ENTRY</th><th>QTY</th><th>STOP</th><th>TARGET</th><th>P&amp;L</th></tr></thead><tbody>{openTrades.slice(0,12).map(t=><tr key={t.id}><td><b>{t.symbol}</b><small className="subcell">{t.signalLabel || (t.signalScore == null ? 'MANUAL / NO SIGNAL SNAPSHOT' : 'TECHNICAL SIGNAL')}</small></td><td className={t.signalSide==='LONG'?'positive':t.signalSide==='SHORT'?'negative':''}>{t.side}{t.signalSide ? <small className="subcell">{t.signalSide}</small> : null}</td><td>{t.signalScore == null ? 'N/A' : <b className={Number(t.signalScore)>=Number(tradingSettings.minSignalScore)?'positive':'muted'}>{t.signalScore}/100</b>}</td><td>{t.signalIndicators?.rsi14 == null ? '—' : Number(t.signalIndicators.rsi14).toFixed(1)}</td><td>{t.signalIndicators?.adx14 == null ? '—' : Number(t.signalIndicators.adx14).toFixed(1)}</td><td>{t.signalVolumeRatio == null ? '—' : Number(t.signalVolumeRatio).toFixed(2)+'×'}</td><td>₹{money(t.entry)}</td><td>{t.quantity}</td><td>₹{money(t.stopLoss)}</td><td>₹{money(t.target)}</td><td className={(openPnlFor(t) ?? 0)>=0?'positive':'negative'}>{openPnlFor(t)==null?'—':'₹'+money(openPnlFor(t))}</td></tr>)}</tbody></table></div>
+          <div className="panel-heading" onClick={event => { if (event.target.closest("button,a,input,select")) return; event.currentTarget.parentElement.classList.toggle("is-collapsed"); }}><div><span className="eyebrow">PAPER LEDGER</span><h2>Open positions</h2><p>{openTrades.length} open paper positions · {trades.length} total trades · Auto square-off 3:40 PM IST</p></div><div className="positions-heading-actions"><span className="tag green">SIMULATED</span><button type="button" className="exit-all-button" onClick={exitAllPaperTrades} disabled={!openTrades.length || exitAllBusy || !!exitingTradeId}>{exitAllBusy ? "Exiting…" : "Exit all trades"}</button></div></div>
+          <div className="table-wrap"><table><thead><tr><th>SYMBOL</th><th>ORDER SIDE</th><th>SIGNAL SCORE</th><th>RSI</th><th>ADX</th><th>REL. VOL.</th><th>ENTRY</th><th>QTY</th><th>STOP</th><th>TARGET</th><th>P&amp;L</th><th>P&amp;L %</th><th>ACTION</th></tr></thead><tbody>{openTrades.map(t=>{const currentPnl=openPnlFor(t);const currentPct=openPnlPctFor(t);return <tr key={t.id}><td><b>{t.symbol}</b><small className="subcell">{t.signalLabel || (t.signalScore == null ? 'MANUAL / NO SIGNAL SNAPSHOT' : 'TECHNICAL SIGNAL')}</small></td><td className={t.signalSide==='LONG'?'positive':t.signalSide==='SHORT'?'negative':''}>{t.side}{t.signalSide ? <small className="subcell">{t.signalSide}</small> : null}</td><td>{t.signalScore == null ? 'N/A' : <b className={Number(t.signalScore)>=Number(tradingSettings.minSignalScore)?'positive':'muted'}>{t.signalScore}/100</b>}</td><td>{t.signalIndicators?.rsi14 == null ? '—' : Number(t.signalIndicators.rsi14).toFixed(1)}</td><td>{t.signalIndicators?.adx14 == null ? '—' : Number(t.signalIndicators.adx14).toFixed(1)}</td><td>{t.signalVolumeRatio == null ? '—' : Number(t.signalVolumeRatio).toFixed(2)+'×'}</td><td>₹{money(t.entry)}</td><td>{t.quantity}</td><td>₹{money(t.stopLoss)}</td><td>₹{money(t.target)}</td><td className={currentPnl==null?'muted':currentPnl>=0?'positive':'negative'}>{currentPnl==null?'—':'₹'+money(currentPnl)}</td><td className={currentPct==null?'muted':currentPct>=0?'positive':'negative'}>{currentPct==null?'—':(currentPct>0?'+':'')+currentPct.toFixed(2)+'%'}</td><td><button type="button" className="exit-trade-button" onClick={()=>exitPaperTrade(t)} disabled={exitAllBusy || !!exitingTradeId}>{exitingTradeId===t.id?'Exiting…':'Exit trade'}</button></td></tr>;})}</tbody></table></div>
           {!trades.length && <div className="empty-state compact-empty"><b>No paper trades yet</b><span>Start paper trading to populate positions. Live broker positions are not shown in this ledger.</span></div>}
-          <p className="form-hint">Paper ledger P&amp;L is simulated and is not broker-reconciled.</p>
+          {exitMessage && <div className="exit-message">{exitMessage}</div>}<p className="form-hint">P&amp;L is mark-to-market against the latest verified Kotak quote. Positions remaining open are automatically squared off at 3:40 PM IST; if a fresh quote is unavailable, the system retries rather than inventing an exit price. This panel manages paper positions only.</p>
         </section>
         <section className="panel performance-panel" id="performance"><div className="panel-heading" onClick={event => { if (event.target.closest("button,a,input,select")) return; event.currentTarget.parentElement.classList.toggle("is-collapsed"); }}><div><span className="eyebrow">PERFORMANCE</span><h2>Performance overview</h2><p>Filter past and current paper-trading performance by date range.</p></div></div>
                   <div className="analytics-toolbar"><div><b>Trading analytics</b><span>Closed-trade history plus mark-to-market for open paper positions.</span></div><select value={analyticsRange} onChange={e=>setAnalyticsRange(e.target.value)}><option value="TODAY">Today</option><option value="7D">Last 7 days</option><option value="30D">Last 30 days</option><option value="ALL">All history</option></select></div>
