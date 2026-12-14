@@ -469,7 +469,7 @@ export default function App() {
               <div><small>REFERENCE ENTRY</small><b>₹{money(scannerOrder.entryReference)}</b></div>
               <div><small>STOP LOSS</small><b className="negative">₹{money(scannerOrder.stopLossReference)}</b></div>
               <div><small>TARGET</small><b className="positive">₹{money(scannerOrder.targetReference)}</b></div>
-              <div><small>RISK : REWARD</small><b>1 : {scannerOrder.riskReward || '1.5'}</b></div>
+              <div><small>RISK : REWARD</small><b>1 : {Number(Math.abs(scannerOrder.targetReference-scannerOrder.entryReference)/Math.abs(scannerOrder.entryReference-scannerOrder.stopLossReference)).toFixed(2)}</b></div>
             </div>
             <p className="scanner-order-disclaimer">The backend fetches a fresh Kotak quote and recalculates quantity against your risk limits. If the quote is stale, the stop/target is invalid, or a risk rule fails, the order is rejected. This action creates a simulated paper trade only; it never submits a live broker order.</p>
             {scannerOrderMessage && <div className="scanner-order-message">{scannerOrderMessage}</div>}
