@@ -34,9 +34,9 @@ test('risk engine calculates position size and rejects invalid long geometry', (
 
 test('resets VWAP at the start of a new trading session', () => {
   const candles = Array.from({ length: 40 }, (_, i) => {
-    const day = i < 20 ? '2026-12-11' : '2026-12-14';
+    const dayStart = i < 20 ? Date.parse('2026-12-11T09:15:00+05:30') : Date.parse('2026-12-14T09:15:00+05:30');
     const price = i < 20 ? 100 : 200;
-    return { time: new Date(`${day}T09:${String(15 + (i % 20) * 5).padStart(2, '0')}:00+05:30`).toISOString(), open: price, high: price, low: price, close: price, volume: 1000 };
+    return { time: new Date(dayStart + (i % 20) * 5 * 60 * 1000).toISOString(), open: price, high: price, low: price, close: price, volume: 1000 };
   });
   const snapshot = calculateIndicators(candles);
   assert.equal(snapshot.vwap, 200);
