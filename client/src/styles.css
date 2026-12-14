@@ -250,3 +250,38 @@ footer{border-top-color:#1d2c40}
 .scanner-summary>div{display:grid;gap:5px;padding:10px;border:1px solid #24374d;background:#0b1727;border-radius:7px}.scanner-summary small{font:8px 'DM Mono';color:#8296ae;letter-spacing:.45px}.scanner-summary b{font:700 14px Manrope;color:#edf4fc}
 .scanner-table-wrap{max-height:520px;overflow:auto}.scanner-table-wrap table{min-width:1120px}.scanner-table-wrap td{vertical-align:top}.scanner-score{display:inline-block;padding:4px 7px;border-radius:6px;font:700 10px 'DM Mono'}.score-pass{background:#104332;color:#75edbd}.score-low{background:#2b2c35;color:#b4c0d0}.scanner-reason{display:block;white-space:normal;min-width:220px;max-width:360px;margin-top:4px;color:#91a4ba;font-size:9px;line-height:1.45}.scanner-error{margin:8px 0;padding:9px 11px;border:1px solid #74413d;background:#2a191a;color:#ffb3ad;border-radius:7px;font-size:10px}
 @media(max-width:650px){.live-scanner-heading{align-items:flex-start;flex-direction:column}.live-scanner-actions{width:100%;justify-content:space-between}.scanner-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+
+/* Collapsible card system */
+.panel-heading{cursor:pointer;user-select:none}
+.panel-heading::after{content:"⌄";color:#6f8aa4;font-size:13px;margin-left:auto;transition:transform .18s ease}
+.panel.is-collapsed>.panel-heading::after{transform:rotate(-90deg)}
+.panel.is-collapsed>:not(.panel-heading){display:none!important}
+.panel.is-collapsed{padding-bottom:15px}
+.scanner-summary{grid-template-columns:repeat(6,minmax(0,1fr))}
+.scanner-card-list{display:grid;gap:8px;max-height:680px;overflow:auto;padding:2px 3px 2px 0}
+.scanner-stock-card{border:1px solid #26384d;border-radius:9px;background:linear-gradient(120deg,#111d2c,#0d1725);overflow:hidden}
+.scanner-stock-card.qualified{border-left:3px solid #39bd91}
+.scanner-stock-card.unavailable{border-left:3px solid #c36a76}
+.scanner-stock-card>summary{list-style:none;display:grid;grid-template-columns:minmax(130px,1.3fr) minmax(110px,1fr) repeat(4,minmax(75px,.65fr)) auto;align-items:center;gap:12px;padding:12px;cursor:pointer}
+.scanner-stock-card>summary::-webkit-details-marker{display:none}
+.scanner-stock-card>summary:hover{background:#17263a}
+.scanner-stock-identity{display:grid;gap:4px;min-width:0}
+.scanner-stock-identity b{font:700 12px Manrope;color:#edf4fc}
+.scanner-stock-identity small{font-size:9px;color:#8295ad;white-space:normal}
+.scanner-state{font:9px 'DM Mono';letter-spacing:.4px;color:#c2a66a}
+.scanner-card-metric{display:grid;gap:4px;min-width:0}
+.scanner-card-metric small,.scanner-detail-grid small{font:8px 'DM Mono';letter-spacing:.5px;color:#8194ac}
+.scanner-card-metric b{font:600 11px 'DM Mono';color:#e7eef8;white-space:nowrap}
+.scanner-card-metric em{font:9px 'DM Mono';font-style:normal}
+.scanner-expand-hint{font-size:9px;color:#7f94ad;white-space:nowrap}
+.scanner-expand-hint span{display:inline-block;margin-left:4px;transition:transform .18s ease}
+.scanner-stock-card[open] .scanner-expand-hint span{transform:rotate(180deg)}
+.scanner-stock-details{padding:12px;border-top:1px solid #26364a;background:#0a1422}
+.scanner-detail-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:9px}
+.scanner-detail-grid>div{display:grid;gap:5px;padding:9px;border:1px solid #1e3045;border-radius:6px;background:#101d2d;min-width:0}
+.scanner-detail-grid b{font:10px 'DM Mono';color:#dce7f4;overflow-wrap:anywhere}
+.scanner-card-reason{margin:10px 0 0;padding:10px;border:1px solid #344258;border-radius:6px;background:#111d2c;color:#aebed1;font-size:10px;line-height:1.55;white-space:normal}
+.panel.is-collapsed>.panel-heading{margin-bottom:0}
+@media(max-width:1050px){.scanner-stock-card>summary{grid-template-columns:minmax(110px,1.2fr) minmax(100px,1fr) repeat(2,minmax(75px,.7fr)) auto}.scanner-stock-card>summary .scanner-card-metric:nth-of-type(5),.scanner-stock-card>summary .scanner-card-metric:nth-of-type(6){display:none}.scanner-detail-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.scanner-summary{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:650px){.scanner-stock-card>summary{grid-template-columns:minmax(0,1fr) auto auto;gap:9px}.scanner-stock-card>summary .scanner-card-metric:nth-of-type(n+4){display:none}.scanner-state{grid-column:2}.scanner-expand-hint{grid-column:3;grid-row:1}.scanner-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.scanner-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.panel-heading::after{font-size:11px}}
