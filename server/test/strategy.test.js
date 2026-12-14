@@ -60,3 +60,12 @@ test('uses the configured minimum signal score instead of a hard-coded 80', () =
   const stricter = scoreInstrument({ symbol: 'TEST', candles }, undefined, 100);
   assert.equal(stricter.executable, stricter.score >= 100);
 });
+
+test('calculates relative volume against the 20 completed bars before the latest bar', () => {
+  const candles = Array.from({ length: 80 }, (_, i) => {
+    const close = 100 + i * 0.1;
+    return { time: new Date(Date.UTC(2026, 0, 1, 9, i * 5)).toISOString(), open: close, high: close + 0.2, low: close - 0.2, close, volume: i === 79 ? 2000 : 1000 };
+  });
+  const result = scoreInstrument({ symbol: 'VOLUME', candles }, undefined, 50);
+  assert.equal(result.volumeRatio, 2);
+});
