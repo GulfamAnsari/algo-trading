@@ -354,3 +354,14 @@ footer{border-top-color:#1d2c40}
 .indicator-metrics>div{min-width:0}
 .indicator-metrics>div>b{line-height:1.6}
 @media(max-width:700px){.indicator-section-heading{align-items:flex-start;flex-direction:column}}
+
+
+/* Perfect 100-point scanner matches */
+.perfect-score-row{background:rgba(31,166,116,.16)!important;box-shadow:inset 3px 0 0 #36d6a0}
+.perfect-score-row td{color:#dffcf1!important;border-bottom-color:rgba(54,214,160,.28)!important}
+.perfect-score-row td:nth-child(4) b{display:inline-block;padding:4px 7px;border:1px solid #2da77e;border-radius:5px;background:#104b38;color:#8ff5ce}
+.perfect-score-tag{display:inline-block;margin-left:7px;padding:3px 6px;border:1px solid #268c6a;border-radius:4px;background:#103a30;color:#83edc5;font:700 8px 'DM Mono';letter-spacing:.35px}
+.perfect-score-summary{display:flex;align-items:center;gap:12px;margin:10px 0;padding:10px 12px;border:1px solid #278b69;border-radius:7px;background:linear-gradient(100deg,rgba(16,75,56,.55),rgba(12,30,39,.8));color:#d9fff0}
+.perfect-score-summary b{font:700 10px 'DM Mono';white-space:nowrap;color:#8ff5ce}
+.perfect-score-summary span{font-size:10px;color:#a9c9bd}
+@media(max-width:650px){.perfect-score-summary{align-items:flex-start;flex-direction:column;gap:5px}}
