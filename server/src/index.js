@@ -29,9 +29,11 @@ const parseCandleEpoch = value => {
 
 const loadHistoricalCandles = createHistoricalDataLoader({
   fetchCandles: getKotakHistorical,
-  minIntervalMs: 350,
+  minIntervalMs: 1200,
   cacheTtlMs: 4 * 60 * 1000,
-  maxRetries: 3
+  maxRetries: 3,
+  baseRateLimitCooldownMs: 15000,
+  maxRateLimitCooldownMs: 60000
 });
 
 const app = express();
@@ -261,7 +263,8 @@ app.post('/api/kotak/quotes', async (req, res, next) => {
 });
 app.post('/api/kotak/historical', async (req, res, next) => {
   try {
-    const result = await getKotakHistorical(req.body);
+    const historicalKey = `${req.body.exchange || 'nse_cm'}:${req.body.token}:${req.body.fromDate}:${req.body.toDate}:${req.body.interval || '5min'}`;
+    const result = await loadHistoricalCandles(historicalKey, req.body);
     const rows = result?.data?.candles;
     if (!Array.isArray(rows)) return res.status(502).json({ error: 'Kotak Neo historical response did not contain a candles array.', provider: 'KOTAK_NEO' });
     const candles = rows.map(row => {
@@ -406,7 +409,7 @@ app.get('/api/signals', async (_req, res, next) => {
       const quoteReason = !quote?.tradableForSignals ? `Quote ${quote?.dataQuality || 'UNAVAILABLE'}; ${quoteError ? `Kotak quote request failed: ${quoteError}` : 'quote is not eligible for signal execution.'}` : null;
       return {
         ...item,
-        scanStatus: qualified ? 'QUALIFIED' : 'REJECTED',
+        scanStatus: qualified ? 'QUALIFIED' : item.dataError ? 'DATA_UNAVAILABLE' : item.label === 'INSUFFICIENT VALIDATED CANDLES' ? 'INSUFFICIENT_DATA' : 'REJECTED',
         rejectionReasons: [...(rejectedItem?.rejectionReasons || []), ...(quoteReason && !rejectedItem?.rejectionReasons?.some(reason => reason.includes('quote')) ? [quoteReason] : [])],
         quote: quote ? {
           ltp: quote.ltp, change: quote.change, changePercent: quote.changePercent,
@@ -415,7 +418,7 @@ app.get('/api/signals', async (_req, res, next) => {
         } : null
       };
     });
-    res.json({ provider: 'KOTAK_NEO', universe: requestedUniverse, timeframe: '5min', generatedAt: new Date().toISOString(), quoteError, count: signals.filter(item => item.executable).length, scannedCount: scanned.length, scanned, signals: signals.filter(item => item.executable).sort((a,b) => b.score-a.score), rejected, failures });
+    res.json({ provider: 'KOTAK_NEO', universe: requestedUniverse, timeframe: '5min', generatedAt: new Date().toISOString(), quoteError, historicalData: loadHistoricalCandles.getStats(), counts: { total: scanned.length, qualified: scanned.filter(item => item.scanStatus === 'QUALIFIED').length, dataUnavailable: scanned.filter(item => item.scanStatus === 'DATA_UNAVAILABLE').length, insufficientData: scanned.filter(item => item.scanStatus === 'INSUFFICIENT_DATA').length, rejected: scanned.filter(item => item.scanStatus === 'REJECTED').length }, count: signals.filter(item => item.executable).length, scannedCount: scanned.length, scanned, signals: signals.filter(item => item.executable).sort((a,b) => b.score-a.score), rejected, failures });
   } catch (e) { next(e); }
 });
 app.post('/api/trading/universes/refresh', async (_req, res, next) => {
