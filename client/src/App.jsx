@@ -12,6 +12,7 @@ export default function App() {
   const [scanRows, setScanRows] = useState([]);
   const [signalUpdatedAt, setSignalUpdatedAt] = useState(null);
   const [scanBusy, setScanBusy] = useState(false);
+  const [historicalDiagnostics, setHistoricalDiagnostics] = useState(null);
   const [scanError, setScanError] = useState('');
   const [trades, setTrades] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -65,7 +66,7 @@ export default function App() {
         setMarket(m);
         if (Date.now() - lastSignalFetchRef.current >= 5 * 60 * 1000) {
           lastSignalFetchRef.current = Date.now();
-          try { const signalData = await api.signals(selectedUniverse || undefined); setSignals(signalData.signals || []); setScanRows(signalData.scanned || []); setSignalUpdatedAt(signalData.generatedAt || new Date().toISOString()); setScanError(''); }
+          try { const signalData = await api.signals(selectedUniverse || undefined); setSignals(signalData.signals || []); setScanRows(signalData.scanned || []); setHistoricalDiagnostics(signalData.historicalData || null); setSignalUpdatedAt(signalData.generatedAt || new Date().toISOString()); setScanError(''); }
           catch (signalError) { setScanError(signalError.message); console.warn('Signal generation unavailable:', signalError.message); }
         }
         try { await api.monitorPaper(); } catch (monitorError) { console.warn('Paper monitor skipped:', monitorError.message); }
@@ -174,7 +175,7 @@ export default function App() {
       if (status?.authenticated) {
         const signalData = await api.signals(selectedUniverse || undefined);
         setSignals(signalData.signals || []);
-        setScanRows(signalData.scanned || []);
+        setScanRows(signalData.scanned || []); setHistoricalDiagnostics(signalData.historicalData || null);
         setSignalUpdatedAt(signalData.generatedAt || new Date().toISOString());
         lastSignalFetchRef.current = Date.now();
       }
@@ -399,7 +400,7 @@ export default function App() {
         <p className="strategy-toggle-note">At least 3 strategies must be enabled for a signal to qualify for automated entries. Changes apply to the next scan; existing positions are not closed.</p>
         <div className="live-scanner-heading">
           <div><b>Live stock scanner</b><span>{scanRows.length} stocks checked · Scores refresh on completed 5-minute candles · Quotes refresh every 15 seconds</span></div>
-          <div className="live-scanner-actions"><small>{signalUpdatedAt ? 'Last scan ' + dateTime(signalUpdatedAt) : 'Waiting for first scan'}</small><button type="button" onClick={async () => { setScanBusy(true); setScanError(''); try { const result = await api.signals(selectedUniverse || undefined); setSignals(result.signals || []); setScanRows(result.scanned || []); setSignalUpdatedAt(result.generatedAt || new Date().toISOString()); } catch (e) { setScanError(e.message); } finally { setScanBusy(false); } }} disabled={scanBusy || !status?.authenticated}>{scanBusy ? 'Scanning…' : 'Scan now ↻'}</button></div>
+          <div className="live-scanner-actions"><small>{signalUpdatedAt ? 'Last scan ' + dateTime(signalUpdatedAt) : 'Waiting for first scan'}</small><button type="button" onClick={async () => { setScanBusy(true); setScanError(''); try { const result = await api.signals(selectedUniverse || undefined); setSignals(result.signals || []); setScanRows(result.scanned || []); setHistoricalDiagnostics(result.historicalData || null); setSignalUpdatedAt(result.generatedAt || new Date().toISOString()); } catch (e) { setScanError(e.message); } finally { setScanBusy(false); } }} disabled={scanBusy || !status?.authenticated}>{scanBusy ? 'Scanning…' : 'Scan now ↻'}</button></div>
         </div>
         {scanError && <div className="scanner-error">{scanError}</div>}
         <div className="scanner-summary">
@@ -410,6 +411,7 @@ export default function App() {
           <div><small>FILTER REJECTIONS</small><b>{scanRows.filter(row => row.scanStatus === 'REJECTED').length}</b></div>
           <div><small>MIN SCORE</small><b>{tradingSettings.minSignalScore}/100</b></div>
         </div>
+        {historicalDiagnostics && <div className="scanner-telemetry"><b>Historical API</b><span>{historicalDiagnostics.requests} requests</span><span>{historicalDiagnostics.cacheHits} cache hits</span><span>{historicalDiagnostics.rateLimits} throttles</span><span>{historicalDiagnostics.retries} retries</span><span>{historicalDiagnostics.cooldownRemainingMs > 0 ? 'Cooldown ' + Math.ceil(historicalDiagnostics.cooldownRemainingMs / 1000) + 's' : 'Queue ready'}</span></div>}
         {!scanRows.length && <div className="empty-state compact-empty"><b>No scan results yet</b><span>Connect Kotak Neo and run a scan to see every instrument, its score and rejection reason.</span></div>}
         {!!scanRows.length && <div className="scanner-card-list">{scanRows.map(row => {
           const liveQuote = market?.instruments?.find(item => item.symbol === row.symbol)?.quote || row.quote;
