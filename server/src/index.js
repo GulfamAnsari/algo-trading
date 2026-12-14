@@ -317,13 +317,28 @@ app.get('/api/signals', async (_req, res, next) => {
             if (epoch === null || epoch > Date.now() + 60000 || !values.every(Number.isFinite) || values[0] <= 0 || values[1] < Math.max(values[0], values[2], values[3]) || values[2] > Math.min(values[0], values[3]) || values[4] < 0) return null;
             return { time, epoch, open: values[0], high: values[1], low: values[2], close: values[3], volume: values[4] };
           }).filter(Boolean).sort((a, b) => a.epoch - b.epoch);
-          const uniqueCandles = candles.filter((candle, index) => index === 0 || candle.epoch !== candles[index - 1].epoch).map(({ epoch, ...candle }) => candle);
-          if (uniqueCandles.length < 50) return { symbol: instrument.symbol, side: 'NEUTRAL', score: 0, executable: false, label: 'INSUFFICIENT VALIDATED CANDLES', candleCount: uniqueCandles.length, reasons: [] };
+          const uniqueRows = candles.filter((candle, index) => index === 0 || candle.epoch !== candles[index - 1].epoch);
+          // Kotak timestamps identify the candle start. Never score an in-progress 5-minute bar.
+          const completedRows = uniqueRows.filter(candle => candle.epoch + 5 * 60 * 1000 <= Date.now());
+          const uniqueCandles = completedRows.map(({ epoch, ...candle }) => candle);
+          const diagnostics = {
+            requestedFrom: fromDate, requestedTo: toDate, interval: '5min',
+            receivedCandles: Array.isArray(rows) ? rows.length : 0,
+            validUniqueCandles: uniqueRows.length, completedCandles: uniqueCandles.length,
+            discardedIncompleteCandles: uniqueRows.length - completedRows.length,
+            firstCandleAt: uniqueCandles[0]?.time || null,
+            lastCompletedCandleAt: uniqueCandles.at(-1)?.time || null
+          };
+          if (uniqueCandles.length < 50) return {
+            symbol: instrument.symbol, side: 'NEUTRAL', score: 0, executable: false,
+            label: 'INSUFFICIENT VALIDATED CANDLES', candleCount: uniqueCandles.length,
+            diagnostics, rejectionReasons: [`Only ${uniqueCandles.length} completed valid 5-minute candles; at least 50 are required.`], reasons: []
+          };
           const scored = scoreInstrument({ ...instrument, candles: uniqueCandles }, strategySettings, minSignalScore);
-          return { ...scored, candleCount: uniqueCandles.length, timeframe: '5min', dataSource: 'KOTAK_NEO_HISTORICAL' };
+          return { ...scored, candleCount: uniqueCandles.length, diagnostics, timeframe: '5min', dataSource: 'KOTAK_NEO_HISTORICAL' };
         } catch (error) {
           failures.push({ symbol: instrument.symbol, error: error.message });
-          return { symbol: instrument.symbol, side: 'NEUTRAL', score: 0, executable: false, label: 'DATA UNAVAILABLE', reasons: [] };
+          return { symbol: instrument.symbol, side: 'NEUTRAL', score: 0, executable: false, label: 'DATA UNAVAILABLE', dataError: error.message, rejectionReasons: [`Historical data error: ${error.message}`], reasons: [] };
         }
       }));
       output.push(...results);
@@ -348,7 +363,8 @@ app.get('/api/signals', async (_req, res, next) => {
     });
     res.json({ provider: 'KOTAK_NEO', universe: requestedUniverse, timeframe: '5min', generatedAt: new Date().toISOString(), count: signals.length, signals: signals.sort((a,b) => b.score-a.score), rejected: [
       ...output.filter(item => !item.executable || item.score < Number(tradingSettings.minSignalScore) || (item.side === 'LONG' ? tradingSettings.allowLong === false : tradingSettings.allowShort === false) || (item.volumeRatio != null && item.volumeRatio < Number(tradingSettings.minVolumeMultiplier))).map(item => ({ ...item, rejectionReasons: [
-        !item.executable ? item.label : null,
+        ...(item.rejectionReasons || []),
+        !item.executable && !item.rejectionReasons?.length ? item.label : null,
         item.score < Number(tradingSettings.minSignalScore) ? `Score ${item.score} is below minimum ${tradingSettings.minSignalScore}.` : null,
         item.side === 'LONG' && tradingSettings.allowLong === false ? 'Long entries are disabled.' : null,
         item.side === 'SHORT' && tradingSettings.allowShort === false ? 'Short entries are disabled.' : null,
