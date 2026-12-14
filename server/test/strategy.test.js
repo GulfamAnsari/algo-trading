@@ -58,5 +58,5 @@ test('uses the configured minimum signal score instead of a hard-coded 80', () =
   assert.ok(result.score >= 50);
   assert.equal(result.executable, true);
   const stricter = scoreInstrument({ symbol: 'TEST', candles }, undefined, 100);
-  assert.equal(stricter.executable, true);
+  assert.equal(stricter.executable, stricter.score >= 100);
 });
