@@ -472,6 +472,11 @@ app.get('/api/signals', async (_req, res, next) => {
         marketRegime: marketRegime.regime, marketRegimeAllowed: marketAllowed,
         marketRegimeReason: marketRegime.status !== 'AVAILABLE' ? `BLOCKED: NIFTY 50 regime unavailable (${marketRegime.error || marketRegime.status || 'no validated index data'}); entries fail closed.` : !marketGateApplicable ? `BLOCKED: no directional ${item.side || 'signal'} setup is available for market confirmation.` : !marketAllowed ? (marketRegime.regime === 'SIDEWAYS' ? `BLOCKED: NIFTY 50 is SIDEWAYS; this setup needs a score of at least ${Math.max(90, minSignalScore + 10)} (current ${item.score}/100).` : `BLOCKED: ${item.side} stock setup conflicts with NIFTY 50 ${marketRegime.regime} regime.`) : `PASS: ${item.side} setup aligns with NIFTY 50 ${marketRegime.regime} regime.`,
         qualification: { technicalPassed, scorePassed, minimumScore: minSignalScore, entryQualityPassed, entryQualityScore: item.entryQualityScore ?? null, volumePassed, volumeRatio: item.volumeRatio ?? null, minimumVolumeRatio: Number(tradingSettings.minVolumeMultiplier), directionEnabled, marketGateApplicable, marketGatePassed, quotePassed, quoteQuality: quote?.dataQuality || 'MISSING', rejectionCategories },
+        orderSide: qualified?.orderSide || null,
+        entryReference: qualified?.entryReference ?? null,
+        stopLossReference: qualified?.stopLossReference ?? null,
+        targetReference: qualified?.targetReference ?? null,
+        riskReward: qualified?.riskReward ?? null,
         rejectionCategories,
         rejectionReasons,
         quote: quote ? {
