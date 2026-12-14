@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import { calculateIndicators } from './indicators.js';
+import { evaluateMarketRegime, marketRegimeAllows } from './marketRegime.js';
 import { readJson, writeJson } from './storage.js';
 import { validatePaperOrder, DEFAULT_RISK_SETTINGS } from './risk.js';
 import { scoreInstrument, STRATEGY_KEYS, DEFAULT_STRATEGY_SETTINGS, normalizeStrategySettings } from './strategy.js';
@@ -36,6 +37,30 @@ const loadHistoricalCandles = createHistoricalDataLoader({
   maxRateLimitCooldownMs: 60000
 });
 
+
+const NIFTY50_INDEX_SYMBOL = String(process.env.KOTAK_NIFTY50_INDEX_SYMBOL || 'nse_cm|Nifty 50').trim();
+async function loadNifty50MarketRegime(fromDate, toDate) {
+  try {
+    const [exchange, token] = NIFTY50_INDEX_SYMBOL.split('|');
+    if (exchange !== 'nse_cm' || !token) throw new Error('KOTAK_NIFTY50_INDEX_SYMBOL must be an exact nse_cm|pSymbol value from the Kotak scrip master.');
+    const response = await loadHistoricalCandles(`market-index:${NIFTY50_INDEX_SYMBOL}:${fromDate}:${toDate}:5min`, { exchange, token, fromDate, toDate, interval: '5min' });
+    const rows = response?.data?.candles;
+    if (!Array.isArray(rows)) throw new Error('Kotak returned no NIFTY 50 historical candles.');
+    const parsed = rows.map(row => {
+      if (!Array.isArray(row) || row.length < 6) return null;
+      const [time, open, high, low, close, volume] = row;
+      const epoch = parseCandleEpoch(time), values = [open, high, low, close, volume].map(Number);
+      if (epoch === null || epoch > Date.now() + 60000 || !values.every(Number.isFinite) || values[0] <= 0 || values[1] < Math.max(values[0], values[2], values[3]) || values[2] > Math.min(values[0], values[3]) || values[4] < 0) return null;
+      return { time, epoch, open: values[0], high: values[1], low: values[2], close: values[3], volume: values[4] };
+    }).filter(Boolean).sort((a,b) => a.epoch-b.epoch);
+    const unique = parsed.filter((c,i) => i===0 || c.epoch!==parsed[i-1].epoch);
+    const completed = unique.filter(c => c.epoch + 300000 <= Date.now()).map(({epoch,...c}) => c);
+    const result = evaluateMarketRegime(completed);
+    return { ...result, symbol: NIFTY50_INDEX_SYMBOL, dataSource: 'KOTAK_NEO_HISTORICAL', diagnostics: { received: rows.length, invalid: rows.length-parsed.length, duplicates: parsed.length-unique.length, incomplete: unique.length-completed.length } };
+  } catch (error) {
+    return { status: 'UNAVAILABLE', index: 'NIFTY 50', symbol: NIFTY50_INDEX_SYMBOL, regime: 'UNAVAILABLE', score: null, error: error.message, failClosed: true };
+  }
+}
 const app = express();
 const PORT = Number(process.env.PORT || 4000);
 const HOST = process.env.HOST || '127.0.0.1';
@@ -318,6 +343,7 @@ app.get('/api/signals', async (_req, res, next) => {
     const strategySettings = normalizeStrategySettings(await readJson('strategy-settings.json', DEFAULT_STRATEGY_SETTINGS));
     const tradingSettings = { ...DEFAULT_RISK_SETTINGS, ...(await readJson('settings.json', {})) };
     const minSignalScore = Number(tradingSettings.minSignalScore);
+    const marketRegime = await loadNifty50MarketRegime(fromDate, toDate);
     for (let offset = 0; offset < instruments.length; offset += 5) {
       const batch = instruments.slice(offset, offset + 5);
       const results = await Promise.all(batch.map(async instrument => {
@@ -363,7 +389,7 @@ app.get('/api/signals', async (_req, res, next) => {
       }));
       output.push(...results);
     }
-    const candidates = output.filter(signal => signal.executable && signal.score >= Number(tradingSettings.minSignalScore) && (signal.side === 'LONG' ? tradingSettings.allowLong !== false : tradingSettings.allowShort !== false) && signal.volumeRatio != null && signal.volumeRatio >= Number(tradingSettings.minVolumeMultiplier));
+    const candidates = output.filter(signal => signal.executable && signal.score >= Number(tradingSettings.minSignalScore) && (signal.side === 'LONG' ? tradingSettings.allowLong !== false : tradingSettings.allowShort !== false) && signal.volumeRatio != null && signal.volumeRatio >= Number(tradingSettings.minVolumeMultiplier) && marketRegimeAllows(marketRegime, signal.side, signal.score, tradingSettings.minSignalScore));
     let quotes = [];
     let quoteError = null;
     try {
@@ -395,6 +421,7 @@ app.get('/api/signals', async (_req, res, next) => {
         item.indicators && item.score < Number(tradingSettings.minSignalScore) ? `Score ${item.score} is below minimum ${tradingSettings.minSignalScore}.` : null,
         item.side === 'LONG' && tradingSettings.allowLong === false ? 'Long entries are disabled.' : null,
         item.side === 'SHORT' && tradingSettings.allowShort === false ? 'Short entries are disabled.' : null,
+        marketRegime.status !== 'AVAILABLE' ? `NIFTY 50 market regime unavailable; fail-closed: no entries allowed. ${marketRegime.error || ''}` : !marketRegimeAllows(marketRegime, item.side, item.score, tradingSettings.minSignalScore) ? (marketRegime.regime === 'SIDEWAYS' ? 'NIFTY 50 sideways: stock score must be at least max(90, configured minimum + 10).' : `Stock direction ${item.side} conflicts with NIFTY 50 ${marketRegime.regime} regime.`) : null,
         item.indicators && item.volumeRatio == null ? 'Relative volume unavailable: 20 prior completed candles are required.' : item.indicators && item.volumeRatio < Number(tradingSettings.minVolumeMultiplier) ? `Volume ratio ${item.volumeRatio}× is below minimum ${tradingSettings.minVolumeMultiplier}×.` : null
       ].filter(Boolean) })),
       ...blockedByQuote
@@ -405,11 +432,14 @@ app.get('/api/signals', async (_req, res, next) => {
       const instrument = instruments.find(entry => entry.symbol === item.symbol);
       const quote = quotes.find(entry => entry.instrumentToken === instrument?.neoSymbol.split('|')[1] || entry.symbol === item.symbol) || null;
       const qualified = qualifiedBySymbol.get(item.symbol);
+      const marketAllowed = marketRegimeAllows(marketRegime, item.side, item.score, tradingSettings.minSignalScore);
       const rejectedItem = rejectedBySymbol.get(item.symbol);
       const quoteReason = !quote?.tradableForSignals ? `Quote ${quote?.dataQuality || 'UNAVAILABLE'}; ${quoteError ? `Kotak quote request failed: ${quoteError}` : 'quote is not eligible for signal execution.'}` : null;
       return {
         ...item,
         scanStatus: qualified ? 'QUALIFIED' : item.dataError ? 'DATA_UNAVAILABLE' : item.label === 'INSUFFICIENT VALIDATED CANDLES' ? 'INSUFFICIENT_DATA' : 'REJECTED',
+        marketRegime: marketRegime.regime, marketRegimeAllowed: marketAllowed,
+        marketRegimeReason: marketRegime.status !== 'AVAILABLE' ? 'Index regime unavailable; entries blocked.' : !marketAllowed ? (marketRegime.regime === 'SIDEWAYS' ? 'Sideways regime requires a higher stock score.' : 'Stock direction conflicts with NIFTY 50.') : 'Aligned with NIFTY 50 regime.',
         rejectionReasons: [...(rejectedItem?.rejectionReasons || []), ...(quoteReason && !rejectedItem?.rejectionReasons?.some(reason => reason.includes('quote')) ? [quoteReason] : [])],
         quote: quote ? {
           ltp: quote.ltp, change: quote.change, changePercent: quote.changePercent,
@@ -418,7 +448,7 @@ app.get('/api/signals', async (_req, res, next) => {
         } : null
       };
     });
-    res.json({ provider: 'KOTAK_NEO', universe: requestedUniverse, timeframe: '5min', generatedAt: new Date().toISOString(), quoteError, historicalData: loadHistoricalCandles.getStats(), counts: { total: scanned.length, qualified: scanned.filter(item => item.scanStatus === 'QUALIFIED').length, dataUnavailable: scanned.filter(item => item.scanStatus === 'DATA_UNAVAILABLE').length, insufficientData: scanned.filter(item => item.scanStatus === 'INSUFFICIENT_DATA').length, rejected: scanned.filter(item => item.scanStatus === 'REJECTED').length }, count: signals.filter(item => item.executable).length, scannedCount: scanned.length, scanned, signals: signals.filter(item => item.executable).sort((a,b) => b.score-a.score), rejected, failures });
+    res.json({ provider: 'KOTAK_NEO', universe: requestedUniverse, timeframe: '5min', marketRegime, generatedAt: new Date().toISOString(), quoteError, historicalData: loadHistoricalCandles.getStats(), counts: { total: scanned.length, qualified: scanned.filter(item => item.scanStatus === 'QUALIFIED').length, dataUnavailable: scanned.filter(item => item.scanStatus === 'DATA_UNAVAILABLE').length, insufficientData: scanned.filter(item => item.scanStatus === 'INSUFFICIENT_DATA').length, rejected: scanned.filter(item => item.scanStatus === 'REJECTED').length }, count: signals.filter(item => item.executable).length, scannedCount: scanned.length, scanned, signals: signals.filter(item => item.executable).sort((a,b) => b.score-a.score), rejected, failures });
   } catch (e) { next(e); }
 });
 app.post('/api/trading/universes/refresh', async (_req, res, next) => {
