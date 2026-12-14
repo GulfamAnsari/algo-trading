@@ -6,14 +6,16 @@ from pydantic import BaseModel, Field
 from sklearn.ensemble import IsolationForest
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.metrics import roc_auc_score, brier_score_loss
+from sklearn.preprocessing import StandardScaler
 
 ROOT=Path(__file__).parent
 MODELS=Path(os.getenv("AI_MODEL_DIR",ROOT/"models"))
 MODELS.mkdir(parents=True,exist_ok=True)
-app=FastAPI(title="Algo Trading AI Intelligence",version="1.0.0")
+app=FastAPI(title="Algo Trading AI Intelligence",version="1.1.0")
 loaded={}
-cache={"at":0,"news":[]}
+cache={"at":0,"news":[],"status":"NOT_CONFIGURED"}
 FEATURES=["return_1","return_3","return_6","range_pct","body_pct","volume_ratio","volatility_20","rsi_proxy","trend_ema","momentum_5"]
+ADAPTIVE_MIN_ROWS=60
 
 class PredictRequest(BaseModel):
     symbol:str
@@ -50,7 +52,7 @@ def make_features(candles):
 def get_news():
     url=os.getenv("STOCKMUNCH_NEWS_URL","").strip()
     if not url: return [],"NOT_CONFIGURED"
-    if time.time()-cache["at"]<60: return cache["news"],"CACHED"
+    if time.time()-cache["at"]<60: return cache["news"],cache["status"]
     try:
         headers={}
         key=os.getenv("STOCKMUNCH_API_KEY","")
@@ -65,12 +67,14 @@ def get_news():
                 title=item.get("title") or item.get("headline") or ""
                 body=item.get("summary") or item.get("description") or item.get("content") or ""
                 if title or body: items.append({"symbol":str(item.get("symbol") or item.get("ticker") or "").upper(),"text":str(title)+". "+str(body)})
-        cache.update(at=time.time(),news=items)
-        return items,"AVAILABLE"
-    except Exception as exc: return [],"FETCH_ERROR: "+type(exc).__name__
+        cache.update(at=time.time(),news=items,status="AVAILABLE" if items else "EMPTY_FEED")
+        return items,cache["status"]
+    except Exception as exc:
+        cache.update(at=time.time(),news=[],status="FETCH_ERROR: "+type(exc).__name__)
+        return [],cache["status"]
 
 def score_news(text):
-    if not text: return {"status":"NO_NEWS","label":"NEUTRAL","score":0}
+    if not text: return {"status":"NO_NEWS","label":"NEUTRAL","score":0,"reason":"No matching StockMunch news was returned."}
     try:
         if "finbert" not in loaded:
             from transformers import pipeline
@@ -80,35 +84,92 @@ def score_news(text):
         label=result["label"].upper()
         score=float(result["score"])*(1 if label=="POSITIVE" else -1 if label=="NEGATIVE" else 0)
         return {"status":"AVAILABLE","label":label,"score":round(score,4)}
-    except Exception as exc: return {"status":"NOT_READY","label":"NEUTRAL","score":0,"reason":type(exc).__name__}
+    except Exception as exc:
+        return {"status":"NOT_READY","label":"UNAVAILABLE","score":None,"reason":type(exc).__name__}
+
+def adaptive_models(x):
+    """Fit per-symbol, rolling-window research models. These are diagnostics, not execution signals."""
+    result={"regime":{"label":"UNAVAILABLE","status":"INSUFFICIENT_HISTORY"},"anomaly":{"flag":None,"score":None,"status":"INSUFFICIENT_HISTORY"}}
+    if len(x)<ADAPTIVE_MIN_ROWS: return result
+    history=x.iloc[:-1].tail(300).copy()
+    latest=x.iloc[-1:].copy()
+    try:
+        from hmmlearn.hmm import GaussianHMM
+        cols=["trend_ema","momentum_5","volatility_20"]
+        scaler=StandardScaler().fit(history[cols])
+        train=scaler.transform(history[cols])
+        hmm=GaussianHMM(n_components=3,covariance_type="diag",n_iter=100,random_state=42,min_covar=1e-4)
+        hmm.fit(train)
+        state=int(hmm.predict(scaler.transform(x.tail(100)[cols]))[-1])
+        states=hmm.predict(train)
+        composite=history["trend_ema"].to_numpy()+history["momentum_5"].to_numpy()
+        means={int(s):float(np.mean(composite[states==s])) for s in np.unique(states) if np.any(states==s)}
+        ordered=sorted(means,key=means.get)
+        labels={ordered[0]:"BEARISH",ordered[-1]:"BULLISH"}
+        if len(ordered)>2: labels[ordered[1]]="SIDEWAYS"
+        label=labels.get(state,"SIDEWAYS")
+        result["regime"]={"label":label,"state":state,"status":"AVAILABLE_ADAPTIVE","windowRows":len(history)}
+    except Exception as exc:
+        result["regime"]={"label":"UNAVAILABLE","status":"ADAPTIVE_ERROR","reason":type(exc).__name__}
+    try:
+        anomaly=IsolationForest(n_estimators=150,contamination=0.025,random_state=42).fit(history[FEATURES])
+        flag=bool(anomaly.predict(latest[FEATURES])[0]==-1)
+        result["anomaly"]={"flag":flag,"score":round(float(anomaly.decision_function(latest[FEATURES])[0]),5),"status":"AVAILABLE_ADAPTIVE","windowRows":len(history)}
+    except Exception as exc:
+        result["anomaly"]={"flag":None,"score":None,"status":"ADAPTIVE_ERROR","reason":type(exc).__name__}
+    return result
 
 @app.get("/health")
 def health():
-    return {"ok":True,"models":{"lightgbm_xgboost":"READY" if get_model("target_before_stop") else "NOT_TRAINED","hmm":"READY" if get_model("market_regime") else "NOT_TRAINED","finbert":"LAZY_LOAD","isolation_forest":"READY" if get_model("anomaly") else "NOT_TRAINED"},"stockmunch":"CONFIGURED" if os.getenv("STOCKMUNCH_NEWS_URL") else "NOT_CONFIGURED"}
+    classifier=get_model("target_before_stop")
+    hmm=get_model("market_regime")
+    anomaly=get_model("anomaly")
+    news_configured=bool(os.getenv("STOCKMUNCH_NEWS_URL","").strip())
+    return {
+      "ok":True,"service":"ONLINE",
+      "models":{
+        "lightgbm_xgboost":"READY_TRAINED" if classifier else "NEEDS_LABELLED_TRAINING_DATA",
+        "hmm":"TRAINED" if hmm else "ADAPTIVE_PER_SYMBOL_ON_INFERENCE",
+        "finbert":"LOADED" if "finbert" in loaded else ("READY_ON_DEMAND" if news_configured else "WAITING_FOR_STOCKMUNCH_NEWS"),
+        "isolation_forest":"TRAINED" if anomaly else "ADAPTIVE_PER_SYMBOL_ON_INFERENCE"
+      },
+      "stockmunch":"CONFIGURED" if news_configured else "NOT_CONFIGURED",
+      "capabilities":{"probability":"SUPERVISED_MODEL_REQUIRED" if not classifier else "ACTIVE","regime":"ADAPTIVE","anomaly":"ADAPTIVE","news":"WAITING_FOR_FEED" if not news_configured else "ON_DEMAND"},
+      "training":{"requiredColumns":FEATURES+["target_before_stop"],"minimumRows":500,"endpoint":"/train"}
+    }
 
 @app.post("/predict")
 def predict(req:PredictRequest):
     x=make_features(req.candles)
     news,news_status=get_news()
     relevant=" ".join(n["text"] for n in news if not n["symbol"] or n["symbol"]==req.symbol.upper())
-    result={"symbol":req.symbol,"status":"SHADOW_ONLY","modelVersion":"ai-v1","targetBeforeStopProbability":None,"probabilityStatus":"NOT_TRAINED","regime":{"label":"UNAVAILABLE","status":"NOT_TRAINED"},"anomaly":{"flag":None,"score":None,"status":"NOT_TRAINED"},"newsSentiment":score_news(relevant),"stockmunchStatus":news_status}
-    if x is None: result["status"]="INSUFFICIENT_FEATURE_HISTORY"; return result
+    result={"symbol":req.symbol,"status":"SHADOW_ONLY","modelVersion":"ai-v1.1","targetBeforeStopProbability":None,"probabilityStatus":"NEEDS_TRAINING_DATA","regime":{"label":"UNAVAILABLE","status":"NOT_RUN"},"anomaly":{"flag":None,"score":None,"status":"NOT_RUN"},"newsSentiment":score_news(relevant),"stockmunchStatus":news_status}
+    if x is None:
+        result["status"]="INSUFFICIENT_FEATURE_HISTORY"
+        result["probabilityStatus"]="INSUFFICIENT_FEATURE_HISTORY"
+        result["regime"]={"label":"UNAVAILABLE","status":"INSUFFICIENT_HISTORY"}
+        result["anomaly"]={"flag":None,"score":None,"status":"INSUFFICIENT_HISTORY"}
+        return result
     row=x.iloc[-1:]
     clf=get_model("target_before_stop")
     if clf is not None:
         try: result.update(targetBeforeStopProbability=round(float(clf.predict_proba(row)[0][1]),4),probabilityStatus="AVAILABLE")
-        except Exception as exc: result["probabilityStatus"]="ERROR: "+type(exc).__name__
+        except Exception as exc: result["probabilityStatus"]="INFERENCE_ERROR: "+type(exc).__name__
+    adaptive=adaptive_models(x)
+    result["regime"]=adaptive["regime"]
+    result["anomaly"]=adaptive["anomaly"]
+    # A separately trained HMM, if present, takes precedence over the rolling adaptive estimate.
     hmm=get_model("market_regime")
     if hmm is not None:
         try:
-            state=int(hmm.predict(x.tail(100))[-1])
+            state=int(hmm.predict(x.tail(100))[ -1])
             labels=get_model("market_regime_labels") or {}
-            result["regime"]={"label":labels.get(str(state),"REGIME_"+str(state)),"state":state,"status":"AVAILABLE"}
-        except Exception: result["regime"]={"label":"UNAVAILABLE","status":"ERROR"}
+            result["regime"]={"label":labels.get(str(state),"REGIME_"+str(state)),"state":state,"status":"AVAILABLE_TRAINED"}
+        except Exception as exc: result["regime"]={"label":"UNAVAILABLE","status":"TRAINED_MODEL_ERROR","reason":type(exc).__name__}
     anomaly=get_model("anomaly")
     if anomaly is not None:
-        try: result["anomaly"]={"flag":bool(anomaly.predict(row)[0]==-1),"score":round(float(anomaly.decision_function(row)[0]),5),"status":"AVAILABLE"}
-        except Exception: pass
+        try: result["anomaly"]={"flag":bool(anomaly.predict(row)[0]==-1),"score":round(float(anomaly.decision_function(row)[0]),5),"status":"AVAILABLE_TRAINED"}
+        except Exception as exc: result["anomaly"]={"flag":None,"score":None,"status":"TRAINED_MODEL_ERROR","reason":type(exc).__name__}
     return result
 
 @app.post("/train")
@@ -141,10 +202,19 @@ async def train(file:UploadFile=File(...)):
     hmm_status="UNAVAILABLE"
     try:
         from hmmlearn.hmm import GaussianHMM
-        hmm=GaussianHMM(n_components=3,covariance_type="diag",n_iter=200,random_state=42).fit(xt)
+        hmm_cols=["trend_ema","momentum_5","volatility_20"]
+        scaler=StandardScaler().fit(xt[hmm_cols])
+        hmm=GaussianHMM(n_components=3,covariance_type="diag",n_iter=200,random_state=42,min_covar=1e-4).fit(scaler.transform(xt[hmm_cols]))
+        states=hmm.predict(scaler.transform(xt[hmm_cols]))
+        composite=xt["trend_ema"].to_numpy()+xt["momentum_5"].to_numpy()
+        means={int(s):float(np.mean(composite[states==s])) for s in np.unique(states) if np.any(states==s)}
+        ordered=sorted(means,key=means.get)
+        labels={str(ordered[0]):"BEARISH",str(ordered[-1]):"BULLISH"}
+        if len(ordered)>2: labels[str(ordered[1])]="SIDEWAYS"
         joblib.dump(hmm,MODELS/"market_regime.joblib")
-        joblib.dump({"0":"REGIME_0","1":"REGIME_1","2":"REGIME_2"},MODELS/"market_regime_labels.joblib")
-        loaded["market_regime"]=hmm; hmm_status="READY"
+        joblib.dump(scaler,MODELS/"market_regime_scaler.joblib")
+        joblib.dump(labels,MODELS/"market_regime_labels.joblib")
+        loaded["market_regime"]=hmm; loaded["market_regime_scaler"]=scaler; loaded["market_regime_labels"]=labels; hmm_status="READY"
     except Exception: pass
     metrics={"rows":len(data),"trainRows":len(xt),"holdoutRows":len(xv),"rocAuc":round(float(roc_auc_score(yv,pred)),4),"brierScore":round(float(brier_score_loss(yv,pred)),4),"classifier":model_name}
     (MODELS/"training_metrics.json").write_text(json.dumps(metrics,indent=2))
