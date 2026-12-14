@@ -31,6 +31,7 @@ test('retries Kotak historical rate-limit responses with exponential backoff', a
     },
     minIntervalMs: 0,
     maxRetries: 3,
+    baseRateLimitCooldownMs: 0,
     sleep: async ms => { waits.push(ms); }
   });
   const result = await load('RATE', {});
@@ -48,4 +49,28 @@ test('does not retry non-rate-limit historical errors', async () => {
   });
   await assert.rejects(load('BAD', {}), /Invalid instrument token/);
   assert.equal(calls, 1);
+});
+
+test('applies a shared adaptive cooldown after a Kotak throttle response', async () => {
+  let calls = 0;
+  let clock = 1000;
+  const waits = [];
+  const load = createHistoricalDataLoader({
+    fetchCandles: async () => {
+      calls += 1;
+      if (calls === 1) throw new Error('HTTP 429 too many requests');
+      return { data: { candles: [] } };
+    },
+    minIntervalMs: 0,
+    baseRateLimitCooldownMs: 15000,
+    now: () => clock,
+    sleep: async ms => { waits.push(ms); clock += ms; }
+  });
+  await load('THROTTLED', {});
+  const stats = load.getStats();
+  assert.equal(calls, 2);
+  assert.ok(waits.includes(15000));
+  assert.equal(stats.rateLimits, 1);
+  assert.equal(stats.retries, 1);
+  assert.equal(stats.cooldownRemainingMs, 0);
 });
