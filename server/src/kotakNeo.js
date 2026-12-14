@@ -103,6 +103,10 @@ export async function getKotakQuotes(instruments, filter = 'all') {
   // Keep the original Kotak envelope for existing single-batch consumers.
   return batches.length === 1 ? singleBatchResponse : { data: allRows, batchCount: batches.length, totalInstruments: instruments.length };
 }
+export function isValidKotakHistoricalToken(token) {
+  return /^[A-Za-z0-9 _.-]+$/.test(String(token ?? '').trim());
+}
+
 export async function getKotakHistorical({ exchange = 'nse_cm', token, fromDate, toDate, interval = '5min' }) {
   if (!token || !fromDate || !toDate) throw new Error('token, fromDate and toDate are required.');
   if (!['nse_cm','nse_fo','bse_cm','bse_fo'].includes(exchange)) throw new Error('Unsupported historical-data exchange.');
@@ -116,7 +120,7 @@ export async function getKotakHistorical({ exchange = 'nse_cm', token, fromDate,
   if (days > maxDays) throw new Error(`Date range exceeds Kotak Neo's ${maxDays}-day limit for ${interval} candles.`);
   // Kotak index identifiers are case-sensitive names (for example, `Nifty 50`),
   // while equity instruments normally use compact pSymbol tokens. Spaces are valid.
-  if (!/^[A-Za-z0-9 _.-]+$/.test(String(token).trim())) throw new Error('Invalid instrument token. Use a Kotak scrip-master token or exact supported index name.');
+  if (!isValidKotakHistoricalToken(token)) throw new Error('Invalid instrument token. Use a Kotak scrip-master token or exact supported index name.');
   const query = new URLSearchParams({ neosymbol: `${exchange}|${token}`, fromdate: fromDate, todate: toDate, interval });
   return marketGet(`market-data/1.0/historical/details?${query.toString()}`);
 }
