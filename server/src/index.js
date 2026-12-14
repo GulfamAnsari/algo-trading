@@ -631,65 +631,77 @@ app.post('/api/paper/orders', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+async function markToMarketPaperTrades({ tradeIds = null, forceExit = false, exitReason = 'MANUAL_EXIT' } = {}) {
+  const trades = await readJson('trades.json', []);
+  const requestedIds = tradeIds ? new Set(tradeIds) : null;
+  const openTrades = trades.filter(t => t.status === 'OPEN' && (!requestedIds || requestedIds.has(t.id)));
+  if (!openTrades.length) return { checked: 0, closed: [], skipped: [], mode: 'PAPER' };
+  const configured = getConfiguredInstruments();
+  const symbols = new Map(configured.map(item => [item.symbol, item]));
+  const needed = [...new Set(openTrades.map(item => item.symbol))].map(symbol => symbols.get(symbol)).filter(Boolean);
+  if (!needed.length) return { checked: openTrades.length, closed: [], skipped: openTrades.map(t => ({ id: t.id, symbol: t.symbol, reason: 'No configured Kotak instrument mapping.' })), warning: 'Open paper trades have no matching configured Kotak instruments.' };
+  const response = await getKotakQuotes(needed.map(item => item.neoSymbol), 'all');
+  const receivedAt = new Date().toISOString();
+  const quotes = extractKotakQuoteRows(response).map(row => normalizeKotakQuote(row, receivedAt));
+  const quoteBySymbol = new Map(needed.map(item => {
+    const quote = quotes.find(q => q.instrumentToken === item.neoSymbol.split('|')[1] || q.symbol === item.symbol);
+    return [item.symbol, quote];
+  }));
+  const closed = [], skipped = [];
+  for (const trade of openTrades) {
+    const quote = quoteBySymbol.get(trade.symbol);
+    if (!quote?.tradableForSignals) {
+      skipped.push({ id: trade.id, symbol: trade.symbol, reason: 'Fresh verified Kotak quote unavailable; position left open.' });
+      continue;
+    }
+    const hitStop = trade.side === 'BUY' ? quote.ltp <= trade.stopLoss : quote.ltp >= trade.stopLoss;
+    const hitTarget = trade.side === 'BUY' ? quote.ltp >= trade.target : quote.ltp <= trade.target;
+    if (!forceExit && !hitStop && !hitTarget) {
+      trade.unrealizedPnl = Number(((trade.side === 'BUY' ? quote.ltp - trade.entry : trade.entry - quote.ltp) * trade.quantity).toFixed(2));
+      trade.markPrice = quote.ltp;
+      trade.markedAt = receivedAt;
+      continue;
+    }
+    trade.exit = quote.ltp;
+    trade.pnl = Number(((trade.side === 'BUY' ? trade.exit - trade.entry : trade.entry - trade.exit) * trade.quantity).toFixed(2));
+    trade.pnlPercent = Number((trade.pnl / (trade.entry * trade.quantity) * 100).toFixed(2));
+    trade.status = 'CLOSED';
+    trade.exitReason = forceExit ? exitReason : hitStop ? 'STOP_LOSS' : 'TARGET';
+    trade.closedAt = receivedAt;
+    trade.updatedAt = receivedAt;
+    trade.exitSource = 'KOTAK_NEO';
+    trade.exitQuoteTimestamp = quote.sourceTimestamp || receivedAt;
+    closed.push(trade);
+  }
+  await writeJson('trades.json', trades);
+  if (closed.length) {
+    const orders = await readJson('orders.json', []);
+    for (const trade of closed) orders.unshift({ id: crypto.randomUUID(), tradeId: trade.id, symbol: trade.symbol, side: trade.side === 'BUY' ? 'SELL' : 'BUY', type: 'PAPER_EXIT', status: 'SIMULATED_FILLED', quantity: trade.quantity, price: trade.exit, reason: trade.exitReason, createdAt: receivedAt });
+    await writeJson('orders.json', orders);
+  }
+  return { checked: openTrades.length, closed, skipped, mode: 'PAPER', provider: 'KOTAK_NEO', timestampValidated: true, timestamp: receivedAt };
+}
+
 app.post('/api/paper/monitor', async (_req, res, next) => {
-  try {
-    const trades = await readJson('trades.json', []);
-    const openTrades = trades.filter(t => t.status === 'OPEN');
-    if (!openTrades.length) return res.json({ checked: 0, closed: [], mode: 'PAPER' });
-    const configured = getConfiguredInstruments();
-    const symbols = new Map(configured.map(item => [item.symbol, item]));
-    const needed = [...new Set(openTrades.map(t => t.symbol))].map(symbol => symbols.get(symbol)).filter(Boolean);
-    if (!needed.length) return res.json({ checked: 0, closed: [], warning: 'Open paper trades have no matching configured Kotak instruments.' });
-    const response = await getKotakQuotes(needed.map(item => item.neoSymbol), 'all');
-    const receivedAt = new Date().toISOString();
-    const quotes = extractKotakQuoteRows(response).map(row => normalizeKotakQuote(row, receivedAt));
-    const quoteBySymbol = new Map(needed.map(item => {
-      const quote = quotes.find(q => q.instrumentToken === item.neoSymbol.split('|')[1] || q.symbol === item.symbol);
-      return [item.symbol, quote];
-    }));
-    const closed = [];
-    for (const trade of openTrades) {
-      const quote = quoteBySymbol.get(trade.symbol);
-      if (!quote?.tradableForSignals) continue;
-      const hitStop = trade.side === 'BUY' ? quote.ltp <= trade.stopLoss : quote.ltp >= trade.stopLoss;
-      const hitTarget = trade.side === 'BUY' ? quote.ltp >= trade.target : quote.ltp <= trade.target;
-      if (!hitStop && !hitTarget) { trade.unrealizedPnl = Number(((trade.side === 'BUY' ? quote.ltp - trade.entry : trade.entry - quote.ltp) * trade.quantity).toFixed(2)); trade.markPrice = quote.ltp; trade.markedAt = receivedAt; continue; }
-      trade.exit = quote.ltp;
-      trade.pnl = Number(((trade.side === 'BUY' ? trade.exit - trade.entry : trade.entry - trade.exit) * trade.quantity).toFixed(2));
-      trade.status = 'CLOSED';
-      trade.exitReason = hitStop ? 'STOP_LOSS' : 'TARGET';
-      trade.closedAt = receivedAt;
-      trade.updatedAt = receivedAt;
-      trade.exitSource = 'KOTAK_NEO';
-      closed.push(trade);
-    }
-    await writeJson('trades.json', trades);
-    if (closed.length) {
-      const orders = await readJson('orders.json', []);
-      for (const trade of closed) orders.unshift({ id: crypto.randomUUID(), tradeId: trade.id, symbol: trade.symbol, side: trade.side === 'BUY' ? 'SELL' : 'BUY', type: 'PAPER_EXIT', status: 'SIMULATED_FILLED', quantity: trade.quantity, price: trade.exit, reason: trade.exitReason, createdAt: receivedAt });
-      await writeJson('orders.json', orders);
-    }
-    res.json({ checked: openTrades.length, closed, mode: 'PAPER', provider: 'KOTAK_NEO', timestampValidated: true });
-  } catch (e) { next(e); }
+  try { res.json(await markToMarketPaperTrades()); } catch (e) { next(e); }
 });
 
 app.post('/api/paper/trades/:id/close', async (req, res, next) => {
   try {
-    const exitPrice = Number(req.body.exitPrice);
-    if (!Number.isFinite(exitPrice) || exitPrice <= 0) return res.status(400).json({ error: 'A positive exitPrice is required.' });
-    const trades = await readJson('trades.json', []);
-    const trade = trades.find(t => t.id === req.params.id);
-    if (!trade) return res.status(404).json({ error: 'Trade not found.' });
-    if (trade.status !== 'OPEN') return res.status(409).json({ error: 'Trade is already closed.' });
-    trade.exit = exitPrice;
-    trade.pnl = Number(((trade.side === 'BUY' ? exitPrice - trade.entry : trade.entry - exitPrice) * trade.quantity).toFixed(2));
-    trade.status = 'CLOSED';
-    trade.closedAt = new Date().toISOString();
-    trade.updatedAt = trade.closedAt;
-    await writeJson('trades.json', trades);
-    res.json(trade);
+    const result = await markToMarketPaperTrades({ tradeIds: [req.params.id], forceExit: true, exitReason: 'MANUAL_EXIT' });
+    if (!result.checked) return res.status(404).json({ error: 'Open paper trade not found.' });
+    if (!result.closed.length) return res.status(409).json({ error: result.skipped[0]?.reason || 'Trade could not be exited at a verified market quote.', skipped: result.skipped });
+    res.json({ trade: result.closed[0], result });
   } catch (e) { next(e); }
 });
+
+app.post('/api/paper/trades/close-all', async (_req, res, next) => {
+  try {
+    const result = await markToMarketPaperTrades({ forceExit: true, exitReason: 'MANUAL_EXIT_ALL' });
+    res.json(result);
+  } catch (e) { next(e); }
+});
+
 app.use((err, _req, res, _next) => {
   const message = err?.name === 'AbortError' ? 'Kotak Neo request timed out.' : err?.message || 'Internal server error.';
   console.error('[api-error]', message);
@@ -743,11 +755,20 @@ async function executePaperSignalCycle(session) {
 }
 
 let runnerBusy = false;
+let lastPaperSquareOffDate = '';
 setInterval(async () => {
   if (runnerBusy) return;
   runnerBusy = true;
   try {
     const session = await readJson('trading-session.json', { running: false });
+    const istDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const istClock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
+    if (istClock >= '15:40' && lastPaperSquareOffDate !== istDate) {
+      const squareOff = await markToMarketPaperTrades({ forceExit: true, exitReason: 'AUTO_SQUARE_OFF_15_40' });
+      const remaining = (await readJson('trades.json', [])).filter(t => t.status === 'OPEN');
+      console.log('[paper-square-off] ' + istDate + ' closed ' + squareOff.closed.length + ', remaining ' + remaining.length + ', skipped ' + squareOff.skipped.length);
+      if (!remaining.length) lastPaperSquareOffDate = istDate;
+    }
     // Reconcile live fills every minute, independently of the five-minute signal scan cadence.
     if (session.mode === 'LIVE' && liveTradingStatus().armed) {
       try {
