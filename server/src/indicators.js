@@ -36,8 +36,21 @@ export function calculateIndicators(candles) {
   const macd = c.map((_, i) => ema12[i] == null || ema26[i] == null ? null : ema12[i] - ema26[i]);
   const macdSignal = ema(macd.map(x => x ?? 0), 9);
   const typical = candles.map(x => (x.high + x.low + x.close) / 3);
-  let pv = 0, vol = 0;
-  const vwap = typical.map((p, i) => { pv += p * v[i]; vol += v[i]; return vol ? pv / vol : null; });
+  // Intraday VWAP must reset at each trading session, not accumulate across
+  // the multi-day historical lookback used for EMA/RSI warm-up.
+  let pv = 0, vol = 0, sessionKey = null;
+  const sessionOf = value => {
+    const raw = String(value ?? '');
+    const parsed = Date.parse(raw);
+    if (!Number.isFinite(parsed)) return raw.slice(0, 10);
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(parsed));
+  };
+  const vwap = typical.map((p, i) => {
+    const key = sessionOf(candles[i]?.time);
+    if (key !== sessionKey) { pv = 0; vol = 0; sessionKey = key; }
+    pv += p * v[i]; vol += v[i];
+    return vol ? pv / vol : null;
+  });
   const upper = [], lower = [];
   const mid = sma(c, 20);
   c.forEach((_, i) => {
