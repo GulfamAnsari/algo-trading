@@ -66,7 +66,7 @@ export function scoreInstrument(instrument = {}, strategySettings = DEFAULT_STRA
     targetReference: Number(target.toFixed(2)),
     riskReward: Number((2 / 1.2).toFixed(2)),
     reasons: side === 'NEUTRAL' ? [] : reasons[side],
-    indicators: { rsi14: indicators.rsi14, adx14: indicators.adx14, vwap: indicators.vwap },
+    indicators: { rsi14: indicators.rsi14, adx14: indicators.adx14, vwap: indicators.vwap, ema: indicators.ema, macd: indicators.macd, plusDI14: indicators.plusDI14, minusDI14: indicators.minusDI14 },
     // Compare the latest completed bar with the 20 bars before it; including the
     // current bar in its own average suppresses the ratio and hides real activity.
     volumeRatio: (() => {
