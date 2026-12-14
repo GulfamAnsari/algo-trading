@@ -17,6 +17,7 @@ export const loginKotakNeo = kotakLogin;
 
 export const api = {
   health: () => request('/api/health'),
+  aiStatus: () => request('/api/ai/status'),
   kotakStatus,
   kotakLogin,
   getKotakStatus,
