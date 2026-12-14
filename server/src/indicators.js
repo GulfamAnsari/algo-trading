@@ -41,7 +41,8 @@ export function calculateIndicators(candles) {
   let pv = 0, vol = 0, sessionKey = null;
   const sessionOf = value => {
     const raw = String(value ?? '');
-    const parsed = Date.parse(raw);
+    const numeric = /^\\d+(\\.\\d+)?$/.test(raw) ? Number(raw) : null;
+    const parsed = numeric !== null ? new Date(numeric < 1e11 ? numeric * 1000 : numeric).getTime() : Date.parse(raw);
     if (!Number.isFinite(parsed)) return raw.slice(0, 10);
     return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(parsed));
   };
