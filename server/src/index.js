@@ -353,11 +353,14 @@ app.get('/api/signals', async (_req, res, next) => {
     }
     const candidates = output.filter(signal => signal.executable && signal.score >= Number(tradingSettings.minSignalScore) && (signal.side === 'LONG' ? tradingSettings.allowLong !== false : tradingSettings.allowShort !== false) && signal.volumeRatio != null && signal.volumeRatio >= Number(tradingSettings.minVolumeMultiplier));
     let quotes = [];
+    let quoteError = null;
     try {
       const response = await getKotakQuotes(instruments.map(item => item.neoSymbol), 'all');
       quotes = extractKotakQuoteRows(response).map(row => normalizeKotakQuote(row));
     } catch (error) {
-      return res.status(502).json({ error: 'Could not validate live quotes; signals are not executable.', detail: error.message, signals: [], provider: 'KOTAK_NEO' });
+      // Keep the per-stock technical scan visible even if the quote endpoint fails.
+      // No stock can qualify for execution without a fresh verified quote.
+      quoteError = error.message;
     }
     const blockedByQuote = [];
     const signals = candidates.map(signal => {
@@ -391,7 +394,7 @@ app.get('/api/signals', async (_req, res, next) => {
       const quote = quotes.find(entry => entry.instrumentToken === instrument?.neoSymbol.split('|')[1] || entry.symbol === item.symbol) || null;
       const qualified = qualifiedBySymbol.get(item.symbol);
       const rejectedItem = rejectedBySymbol.get(item.symbol);
-      const quoteReason = !quote?.tradableForSignals ? `Quote ${quote?.dataQuality || 'MISSING'}; quote is not eligible for signal execution.` : null;
+      const quoteReason = !quote?.tradableForSignals ? `Quote ${quote?.dataQuality || 'UNAVAILABLE'}; ${quoteError ? `Kotak quote request failed: ${quoteError}` : 'quote is not eligible for signal execution.'}` : null;
       return {
         ...item,
         scanStatus: qualified ? 'QUALIFIED' : 'REJECTED',
@@ -403,7 +406,7 @@ app.get('/api/signals', async (_req, res, next) => {
         } : null
       };
     });
-    res.json({ provider: 'KOTAK_NEO', universe: requestedUniverse, timeframe: '5min', generatedAt: new Date().toISOString(), count: signals.filter(item => item.executable).length, scannedCount: scanned.length, scanned, signals: signals.filter(item => item.executable).sort((a,b) => b.score-a.score), rejected, failures });
+    res.json({ provider: 'KOTAK_NEO', universe: requestedUniverse, timeframe: '5min', generatedAt: new Date().toISOString(), quoteError, count: signals.filter(item => item.executable).length, scannedCount: scanned.length, scanned, signals: signals.filter(item => item.executable).sort((a,b) => b.score-a.score), rejected, failures });
   } catch (e) { next(e); }
 });
 app.post('/api/trading/universes/refresh', async (_req, res, next) => {
