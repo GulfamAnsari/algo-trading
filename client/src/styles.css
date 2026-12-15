@@ -431,3 +431,13 @@ footer{border-top-color:#1d2c40}
 .scanner-progress-track{height:8px;overflow:hidden;border-radius:99px;background:var(--surface,#202d3c);margin-bottom:8px}
 .scanner-progress-fill{height:100%;border-radius:99px;background:linear-gradient(90deg,#168b68,#49d6a0);transition:width .2s ease}
 .scanner-progress-complete{margin:10px 0;padding:9px 12px;border:1px solid rgba(54,214,160,.3);border-radius:8px;background:rgba(22,131,75,.12);color:#8ff5ce;font-size:11px}
+
+/* Completed automatic-runner scan rows — dark terminal styling */
+.runner-completed-table-wrap{margin-top:12px;overflow-x:auto;border:1px solid var(--border,#263448);border-radius:8px;background:var(--surface,#0b1420)}
+.runner-table-heading{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--border,#263448);font-size:11px}
+.runner-table-heading span{color:var(--muted,#91a0b2);font-size:10px}
+.runner-completed-table{width:100%;border-collapse:collapse;min-width:650px;font-size:11px}
+.runner-completed-table th{padding:8px 10px;text-align:left;color:var(--muted,#91a0b2);font-size:9px;letter-spacing:.06em;text-transform:uppercase;background:rgba(255,255,255,.025)}
+.runner-completed-table td{padding:9px 10px;border-top:1px solid rgba(130,150,175,.12);vertical-align:top;color:var(--text,#dce6f2)}
+.runner-completed-table td:last-child{min-width:220px;max-width:420px;white-space:normal;line-height:1.45;color:var(--muted,#91a0b2)}
+.runner-completed-table tr:hover td{background:rgba(90,130,170,.06)}
