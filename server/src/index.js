@@ -424,7 +424,8 @@ app.get('/api/signals', async (_req, res, next) => {
       const direction = signal.side === 'LONG' ? 1 : -1;
       const atrDistance = Math.abs(signal.entryReference - signal.stopLossReference);
       const entry = quote.ltp;
-      return { ...signal, orderSide: direction > 0 ? 'BUY' : 'SELL', entryReference: entry, stopLossReference: Number((entry - direction * atrDistance).toFixed(2)), targetReference: Number((entry + direction * atrDistance * 1.6667).toFixed(2)), quoteTimestamp: quote.sourceTimestamp, quoteQuality: quote.dataQuality, executable: true };
+      const targetRiskReward = Number(tradingSettings.targetRiskReward || tradingSettings.minimumRiskReward || 1.5);
+      return { ...signal, orderSide: direction > 0 ? 'BUY' : 'SELL', entryReference: entry, stopLossReference: Number((entry - direction * atrDistance).toFixed(2)), targetReference: Number((entry + direction * atrDistance * targetRiskReward).toFixed(2)), riskReward: targetRiskReward, priceLevelSource: 'LIVE_QUOTE', quoteTimestamp: quote.sourceTimestamp, quoteQuality: quote.dataQuality, executable: true };
     });
     const rejected = [
       ...output.filter(item => !item.executable || item.score < Number(tradingSettings.minSignalScore) || Number(item.entryQualityScore || 0) < 60 || (item.side === 'LONG' ? tradingSettings.allowLong === false : tradingSettings.allowShort === false) || (item.volumeRatio == null || item.volumeRatio < Number(tradingSettings.minVolumeMultiplier)) || !marketRegimeAllows(marketRegime, item.side, item.score, tradingSettings.minSignalScore)).map(item => ({ ...item, rejectionReasons: [
@@ -475,10 +476,13 @@ app.get('/api/signals', async (_req, res, next) => {
         marketRegimeReason: marketRegime.status !== 'AVAILABLE' ? `BLOCKED: NIFTY 50 regime unavailable (${marketRegime.error || marketRegime.status || 'no validated index data'}); entries fail closed.` : !marketGateApplicable ? `BLOCKED: no directional ${item.side || 'signal'} setup is available for market confirmation.` : !marketAllowed ? (marketRegime.regime === 'SIDEWAYS' ? `BLOCKED: NIFTY 50 is SIDEWAYS; this setup needs a score of at least ${Math.max(90, minSignalScore + 10)} (current ${item.score}/100).` : `BLOCKED: ${item.side} stock setup conflicts with NIFTY 50 ${marketRegime.regime} regime.`) : `PASS: ${item.side} setup aligns with NIFTY 50 ${marketRegime.regime} regime.`,
         qualification: { technicalPassed, scorePassed, minimumScore: minSignalScore, entryQualityPassed, entryQualityScore: item.entryQualityScore ?? null, volumePassed, volumeRatio: item.volumeRatio ?? null, minimumVolumeRatio: Number(tradingSettings.minVolumeMultiplier), directionEnabled, marketGateApplicable, marketGatePassed, quotePassed, quoteQuality: quote?.dataQuality || 'MISSING', rejectionCategories },
         orderSide: qualified?.orderSide || null,
-        entryReference: qualified?.entryReference ?? null,
-        stopLossReference: qualified?.stopLossReference ?? null,
-        targetReference: qualified?.targetReference ?? null,
-        riskReward: qualified?.riskReward ?? null,
+        // Show indicative levels for rejected rows too; only QUALIFIED rows are executable.
+        // Anchor to a fresh quote when available, otherwise use the last completed candle close.
+        entryReference: qualified?.entryReference ?? (item.side !== 'NEUTRAL' ? (quote?.tradableForSignals ? quote.ltp : item.entryReference ?? null) : null),
+        stopLossReference: qualified?.stopLossReference ?? (item.side !== 'NEUTRAL' && item.entryReference != null && item.stopLossReference != null ? Number(((quote?.tradableForSignals ? quote.ltp : item.entryReference) - (item.side === 'LONG' ? 1 : -1) * Math.abs(item.entryReference - item.stopLossReference)).toFixed(2)) : null),
+        targetReference: qualified?.targetReference ?? (item.side !== 'NEUTRAL' && item.entryReference != null && item.stopLossReference != null ? Number(((quote?.tradableForSignals ? quote.ltp : item.entryReference) + (item.side === 'LONG' ? 1 : -1) * Math.abs(item.entryReference - item.stopLossReference) * Number(tradingSettings.targetRiskReward || tradingSettings.minimumRiskReward || 1.5)).toFixed(2)) : null),
+        riskReward: qualified?.riskReward ?? Number(tradingSettings.targetRiskReward || tradingSettings.minimumRiskReward || 1.5),
+        priceLevelSource: qualified ? 'LIVE_QUOTE' : quote?.tradableForSignals ? 'LIVE_QUOTE_INDICATIVE' : 'LAST_COMPLETED_CANDLE_INDICATIVE',
         rejectionCategories,
         rejectionReasons,
         quote: quote ? {
