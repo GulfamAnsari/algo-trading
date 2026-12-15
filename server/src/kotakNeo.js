@@ -8,7 +8,7 @@ function requiredEnv(name) {
   return value;
 }
 
-function parseKotakJsonResponse(text) {
+export function parseKotakJsonResponse(text) {
   if (!text) return {};
   try { return JSON.parse(text); } catch (originalError) {
     // Some Kotak market-data responses have been observed as adjacent JSON
@@ -27,7 +27,7 @@ function parseKotakJsonResponse(text) {
       }
       if (inString) {
         if (escaped) escaped = false;
-        else if (char === '\\\\') escaped = true;
+        else if (char.charCodeAt(0) === 92) escaped = true;
         else if (char === '"') inString = false;
         continue;
       }
