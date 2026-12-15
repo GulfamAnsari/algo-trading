@@ -41,6 +41,7 @@ export default function App() {
   const [analyticsRange, setAnalyticsRange] = useState('ALL');
   const [stockSort, setStockSort] = useState({ key:'changePercent', direction:'desc' });
   const [runnerSort, setRunnerSort] = useState({ key:'score', direction:'desc' });
+  const [selectedTechnicalSymbol, setSelectedTechnicalSymbol] = useState('');
   const [tradingMode, setTradingMode] = useState('PAPER');
   const [selectedUniverse, setSelectedUniverse] = useState('');
   const [stopLossPct, setStopLossPct] = useState('1');
@@ -585,7 +586,7 @@ export default function App() {
             const a=row.technicalAnalysis||{},f=a.timeframes||{},v=row.indicators||{},q=row.qualification||{},fmt=x=>x==null||!Number.isFinite(Number(x))?'—':Number(x).toFixed(1),trend=k=>f[k]?.trend||'—',pill=k=>'timeframe-pill '+(trend(k)==='BULLISH'?'bull':trend(k)==='BEARISH'?'bear':'neutral');
             const reason=(row.rejectionReasons||[]).join(' · ')||row.dataError||(row.scanStatus==='QUALIFIED'?'All qualification gates passed.':(row.rejectionCategories||[]).join(', ')||row.label||'No rejection details returned.');
             const perfect=row.scanStatus==='QUALIFIED'&&Number(row.score)===100&&q.technicalPassed===true&&q.scorePassed===true&&q.entryQualityPassed===true&&q.volumePassed===true&&q.directionEnabled===true&&q.marketGatePassed===true&&q.quotePassed===true&&!(row.rejectionCategories||[]).length;
-            return <tr key={row.symbol} className={perfect?'perfect-score-row':''}>
+            return <tr key={row.symbol} className={(perfect?'perfect-score-row ':'')+(selectedTechnicalSymbol===row.symbol?'scanner-row-selected':'scanner-row-clickable')} onClick={()=>setSelectedTechnicalSymbol(current=>current===row.symbol?'':row.symbol)} aria-expanded={selectedTechnicalSymbol===row.symbol} title="Click to expand technical analysis">
               <td><b>{row.symbol}</b>{perfect&&<span className="perfect-score-tag">100 · ALL PASS</span>}</td>
               <td><span className={'scanner-status '+(row.scanStatus==='QUALIFIED'?'positive':row.scanStatus==='REJECTED'?'negative':'')}>{row.scanStatus||'—'}</span></td>
               <td><b className={Number(row.score)>=Number(tradingSettings.minSignalScore)?'positive':'muted'}>{row.dataError||row.scanStatus==='INSUFFICIENT_DATA'?'—':(row.score??0)+'/100'}</b></td>
@@ -600,9 +601,13 @@ export default function App() {
               <td>{row.ai?.targetBeforeStopProbability==null?(row.ai?.probabilityStatus||'—'):(Number(row.ai.targetBeforeStopProbability)*100).toFixed(1)+'%'}</td>
               <td>{row.ai?.newsSentiment?.label||row.ai?.newsSentiment?.status||'—'}</td><td>{row.ai?.regime?.label||row.ai?.regime?.status||'—'}</td><td>{row.ai?.anomaly?.status?.startsWith('AVAILABLE')?(row.ai.anomaly.flag?'FLAGGED':'NORMAL'):(row.ai?.anomaly?.status||'—')}</td>
               <td className="scanner-reason-cell">{reason}</td>
-              <td>{row.scanStatus==='QUALIFIED'&&row.orderSide&&row.quote?.tradableForSignals&&row.stopLossReference!=null&&row.targetReference!=null?<button type="button" className={'scanner-order-btn '+(row.orderSide==='BUY'?'buy':'sell')} onClick={()=>{setScannerOrder(row);setScannerOrderMessage('');}}>{row.orderSide} · PAPER</button>:'—'}</td>
+              <td>{row.scanStatus==='QUALIFIED'&&row.orderSide&&row.quote?.tradableForSignals&&row.stopLossReference!=null&&row.targetReference!=null?<button type="button" className={'scanner-order-btn '+(row.orderSide==='BUY'?'buy':'sell')} onClick={event=>{event.stopPropagation();setScannerOrder(row);setScannerOrderMessage('');}}>{row.orderSide} · PAPER</button>:'—'}</td>
             </tr>;
-          })}</tbody></table></div>}
+          })}</tbody></table>
+        {row.ai.newsSentiment?.status || 'NOT RUN'}</span></div>}
+          </details>;
+        })}</div>}
+        </div>}
         {!!scanRows.length && <div className="technical-engine-details">{scanRows.map(row => {
           const analysis = row.technicalAnalysis;
           const perfectV2Score = row.scanStatus === 'QUALIFIED' && Number(row.score) === 100;
