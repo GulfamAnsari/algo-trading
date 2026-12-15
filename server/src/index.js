@@ -388,7 +388,7 @@ app.get('/api/signals', async (_req, res, next) => {
           }
           const candles15m = aggregateCandles(uniqueCandles, 15);
           const candles1h = aggregateCandles(uniqueCandles, 60);
-          const scored = evaluateTechnicalSetup({ instrument, candles5m: uniqueCandles, candles15m, candles1h, marketRegime, marketReferenceCloses: marketRegime.referenceCloses || [], minScore: minSignalScore });
+          const scored = evaluateTechnicalSetup({ instrument, candles5m: uniqueCandles, candles15m, candles1h, marketRegime, marketReferenceCloses: marketRegime.referenceCloses || [], minScore: minSignalScore, minRelativeVolume: Number(tradingSettings.minVolumeMultiplier) });
           // AI is shadow-only and cannot change technical eligibility or order decisions.
           const ai = await getAiIntelligence({ symbol: instrument.symbol, candles: uniqueCandles.slice(-250), technicalScore: scored.score, side: scored.side, marketRegime: marketRegime.regime });
           return { ...scored, ai, candleCount: uniqueCandles.length, timeframeCounts: { '5m': uniqueCandles.length, '15m': candles15m.length, '1h': candles1h.length }, diagnostics, timeframe: '5min', dataSource: 'KOTAK_NEO_HISTORICAL' };
