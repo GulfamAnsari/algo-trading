@@ -746,14 +746,55 @@ async function executePaperSignalCycle(session) {
   const local = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
   const minutes = local.getHours() * 60 + local.getMinutes();
   if (local.getDay() === 0 || local.getDay() === 6 || minutes < 9 * 60 + 20 || minutes >= 15 * 60) return { skipped: true, reason: 'Outside the strategy entry window (09:20–15:00 IST).', candidates: 0 };
-  const response = await fetch(`http://127.0.0.1:${PORT}/api/signals?universe=${encodeURIComponent(session.universe)}`);
-  if (!response.ok) throw new Error(`Signal scan failed with HTTP ${response.status}.`);
-  const payload = await response.json();
+  const instruments = getConfiguredInstruments().filter(item => session.universe === 'CUSTOM' ? item.universe === 'CUSTOM' : item.universes.includes(session.universe));
+  if (!instruments.length) throw new Error(`No configured stocks are available for ${session.universe}.`);
+  const payload = { signals: [], rejected: [], scanned: [], failures: [], generatedAt: new Date().toISOString(), marketRegime: null };
+  const completedStocks = [];
+  const publishProgress = async (current, activeSymbol, status = 'RUNNING') => {
+    await writeJson('runner-status.json', {
+      checkedAt: new Date().toISOString(), mode: 'PAPER', scanStatus: status,
+      progress: { current, total: instruments.length, percent: Math.round(current / instruments.length * 100), activeSymbol: activeSymbol || null },
+      activeSymbol: activeSymbol || null, completedCount: completedStocks.length, completedStocks: [...completedStocks],
+      candidates: payload.signals.length, reason: activeSymbol ? `Scanning ${activeSymbol} (${current}/${instruments.length})…` : 'Preparing paper-trading scan…'
+    });
+  };
+  await publishProgress(0, instruments[0].symbol);
+  for (let index = 0; index < instruments.length; index += 1) {
+    const instrument = instruments[index];
+    await publishProgress(index, instrument.symbol);
+    try {
+      const response = await fetch(`http://127.0.0.1:${PORT}/api/signals?universe=${encodeURIComponent(session.universe)}&symbol=${encodeURIComponent(instrument.symbol)}`);
+      if (!response.ok) throw new Error(`Signal scan failed with HTTP ${response.status}.`);
+      const result = await response.json();
+      payload.signals.push(...(result.signals || []));
+      payload.rejected.push(...(result.rejected || []));
+      payload.scanned.push(...(result.scanned || []));
+      payload.failures.push(...(result.failures || []));
+      payload.marketRegime = result.marketRegime || payload.marketRegime;
+      payload.generatedAt = result.generatedAt || payload.generatedAt;
+      const row = result.scanned?.[0];
+      if (row) completedStocks.push({ symbol: row.symbol, side: row.side, score: row.score, executable: Boolean(row.executable), scanStatus: row.scanStatus || (row.executable ? 'ELIGIBLE' : 'REJECTED'), label: row.label, rejectionReasons: row.rejectionReasons || [], reasons: row.reasons || [], dataError: row.dataError || null });
+      else {
+        const failure = result.failures?.[0];
+        completedStocks.push({ symbol: instrument.symbol, side: 'NEUTRAL', score: 0, executable: false, scanStatus: 'DATA_UNAVAILABLE', label: 'DATA UNAVAILABLE', dataError: failure?.error || 'No scan result returned.', rejectionReasons: [failure?.error || 'No scan result returned.'] });
+      }
+    } catch (error) {
+      const failed = { symbol: instrument.symbol, side: 'NEUTRAL', score: 0, executable: false, scanStatus: 'DATA_UNAVAILABLE', label: 'DATA UNAVAILABLE', dataError: error.message, rejectionReasons: [error.message] };
+      completedStocks.push(failed);
+      payload.failures.push({ symbol: instrument.symbol, error: error.message });
+      payload.scanned.push(failed);
+    }
+    await publishProgress(index + 1, index + 1 < instruments.length ? instruments[index + 1].symbol : null, index + 1 === instruments.length ? 'PROCESSING' : 'RUNNING');
+  }
+  payload.signals.sort((a, b) => b.score - a.score);
+  payload.scanned = completedStocks;
+  payload.rejected = [...payload.rejected, ...completedStocks.filter(item => !item.executable)];
+
   const candidates = (payload.signals || []).filter(item => item.executable).sort((a, b) => b.score - a.score);
   const rejections = [];
   if (!candidates.length) {
     const topRejected = (payload.rejected || []).slice(0, 5).map(item => `${item.symbol}: ${(item.rejectionReasons || [item.label || 'below signal requirements']).join(' ')}`);
-    return { created: null, candidates: 0, rejectedCount: (payload.rejected || []).length, failures: payload.failures || [], reason: topRejected.length ? `No qualifying signals. ${topRejected.join('; ')}` : (payload.failures?.length ? `Market data failures: ${payload.failures.slice(0, 3).map(item => `${item.symbol}: ${item.error}`).join('; ')}` : 'No signals passed the technical, volume and quote filters.'), generatedAt: payload.generatedAt };
+    return { created: null, candidates: 0, rejectedCount: (payload.rejected || []).length, failures: payload.failures || [], completedStocks, completedCount: completedStocks.length, scanStatus: 'COMPLETED', progress: { current: instruments.length, total: instruments.length, percent: 100, activeSymbol: null }, reason: topRejected.length ? `No qualifying signals. ${topRejected.join('; ')}` : (payload.failures?.length ? `Market data failures: ${payload.failures.slice(0, 3).map(item => `${item.symbol}: ${item.error}`).join('; ')}` : 'No signals passed the technical, volume and quote filters.'), generatedAt: payload.generatedAt };
   }
   const [storedSettings, trades, orders] = await Promise.all([
     readJson('settings.json', {}), readJson('trades.json', []), readJson('orders.json', [])
@@ -786,7 +827,7 @@ async function executePaperSignalCycle(session) {
     await writeJson('orders.json', orders);
     break;
   }
-  return { created, candidates: candidates.length, rejectedCount: (payload.rejected || []).length, generatedAt: payload.generatedAt, completedStocks: (payload.scanned || []).map(item => ({ symbol: item.symbol, side: item.side, score: item.score, executable: Boolean(item.executable), scanStatus: item.scanStatus || (item.executable ? 'ELIGIBLE' : 'REJECTED'), label: item.label, rejectionReasons: item.rejectionReasons || [], reasons: item.reasons || [], dataError: item.dataError || null })), completedCount: (payload.scanned || []).length, scanStatus: 'COMPLETED', reason: created ? `Paper order simulated and filled for ${created.symbol}.` : (rejections[0] || 'No candidate passed final risk checks.'), rejections };
+  return { created, candidates: candidates.length, rejectedCount: (payload.rejected || []).length, generatedAt: payload.generatedAt, completedStocks, completedCount: completedStocks.length, scanStatus: 'COMPLETED', progress: { current: instruments.length, total: instruments.length, percent: 100, activeSymbol: null }, reason: created ? `Paper order simulated and filled for ${created.symbol}.` : (rejections[0] || 'No candidate passed final risk checks.'), rejections };
 }
 
 let runnerBusy = false;
