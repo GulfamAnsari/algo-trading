@@ -75,18 +75,20 @@ def get_news():
         response=requests.get(url,headers=headers,params=params,timeout=8)
         response.raise_for_status()
         payload=response.json()
-        rows=payload if isinstance(payload,list) else []
-        if isinstance(payload,dict):
-            for key_name in ("news","articles","data","results"):
-                value=payload.get(key_name)
-                if isinstance(value,list):
-                    rows=value
-                    break
-                if isinstance(value,dict):
-                    nested=next((value[k] for k in ("news","articles","items","results") if isinstance(value.get(k),list)),None)
-                    if nested is not None:
-                        rows=nested
-                        break
+        def find_article_rows(value, depth=0):
+            if depth > 4: return None
+            if isinstance(value, list):
+                if value and all(isinstance(entry, dict) for entry in value): return value
+                for entry in value:
+                    found=find_article_rows(entry, depth+1)
+                    if found is not None: return found
+            if isinstance(value, dict):
+                for key_name in ("news","articles","items","results","data"):
+                    if key_name in value:
+                        found=find_article_rows(value[key_name], depth+1)
+                        if found is not None: return found
+            return None
+        rows=payload if isinstance(payload,list) else (find_article_rows(payload) or [])
         items=[]
         seen=set()
         for item in rows[:params["limit"]]:
@@ -106,19 +108,29 @@ def get_news():
         cache.update(at=time.time(),news=[],status="FETCH_ERROR: "+type(exc).__name__)
         return [],cache["status"]
 
-def score_news(text):
-    if not text: return {"status":"NO_NEWS","label":"NEUTRAL","score":0,"reason":"No matching StockMunch news was returned."}
+def score_news(articles):
+    if not articles:
+        return {"status":"NO_NEWS","label":"NO_NEWS","score":None,"articleCount":0,"reason":"No matching StockMunch articles were returned; this is not a neutral sentiment reading."}
     try:
         if "finbert" not in loaded:
             from transformers import pipeline
             model_name=os.getenv("FINBERT_MODEL","ProsusAI/finbert")
             loaded["finbert"]=pipeline("text-classification",model=model_name,tokenizer=model_name,truncation=True)
-        result=loaded["finbert"](text[:4000])[0]
-        label=result["label"].upper()
-        score=float(result["score"])*(1 if label=="POSITIVE" else -1 if label=="NEGATIVE" else 0)
-        return {"status":"AVAILABLE","label":label,"score":round(score,4)}
+        texts=[str(article.get("text",""))[:1200] for article in articles if article.get("text")]
+        if not texts:
+            return {"status":"NO_NEWS","label":"NO_NEWS","score":None,"articleCount":0,"reason":"Matching articles contained no usable headline or summary text."}
+        predictions=loaded["finbert"](texts,truncation=True,batch_size=8)
+        weighted=[]
+        for prediction in predictions:
+            label=str(prediction.get("label","")).upper()
+            confidence=float(prediction.get("score",0))
+            polarity=1 if "POSITIVE" in label else -1 if "NEGATIVE" in label else 0
+            weighted.append(polarity*confidence)
+        score=float(sum(weighted)/len(weighted)) if weighted else 0.0
+        label="POSITIVE" if score >= 0.15 else "NEGATIVE" if score <= -0.15 else "NEUTRAL"
+        return {"status":"AVAILABLE","label":label,"score":round(score,4),"articleCount":len(weighted),"positiveCount":sum(x>0 for x in weighted),"negativeCount":sum(x<0 for x in weighted)}
     except Exception as exc:
-        return {"status":"NOT_READY","label":"UNAVAILABLE","score":None,"reason":type(exc).__name__}
+        return {"status":"NOT_READY","label":"UNAVAILABLE","score":None,"articleCount":len(articles),"reason":type(exc).__name__}
 
 def adaptive_models(x):
     """Fit per-symbol, rolling-window research models. These are diagnostics, not execution signals."""
@@ -176,8 +188,8 @@ def health():
 def predict(req:PredictRequest):
     x=make_features(req.candles)
     news,news_status=get_news()
-    relevant=" ".join(n["text"] for n in news if not n["symbol"] or n["symbol"]==req.symbol.upper())
-    result={"symbol":req.symbol,"status":"SHADOW_ONLY","modelVersion":"ai-v1.1","targetBeforeStopProbability":None,"probabilityStatus":"NEEDS_TRAINING_DATA","regime":{"label":"UNAVAILABLE","status":"NOT_RUN"},"anomaly":{"flag":None,"score":None,"status":"NOT_RUN"},"newsSentiment":score_news(relevant),"stockmunchStatus":news_status}
+    relevant=[n for n in news if not n["symbol"] or n["symbol"]==req.symbol.upper()]
+    result={"symbol":req.symbol,"status":"SHADOW_ONLY","modelVersion":"ai-v1.2","targetBeforeStopProbability":None,"probabilityStatus":"NEEDS_TRAINING_DATA","regime":{"label":"UNAVAILABLE","status":"NOT_RUN"},"anomaly":{"flag":None,"score":None,"status":"NOT_RUN"},"newsSentiment":score_news(relevant),"stockmunchStatus":news_status,"stockmunchArticleCount":len(news),"matchedArticleCount":len(relevant)}
     if x is None:
         result["status"]="INSUFFICIENT_FEATURE_HISTORY"
         result["probabilityStatus"]="INSUFFICIENT_FEATURE_HISTORY"
