@@ -422,3 +422,12 @@ footer{border-top-color:#1d2c40}
 .exit-trade-button { padding:6px 9px; }
 .exit-all-button:disabled, .exit-trade-button:disabled { opacity:.5; cursor:not-allowed; }
 .exit-message { margin:10px 0; padding:10px 12px; border-radius:8px; background:var(--surface,#f4f6f8); color:var(--text,#263445); font-size:12px; }
+
+
+/* Sequential per-symbol scanner progress — retain the existing dark terminal palette */
+.scanner-progress-panel{margin:12px 0;padding:13px 15px;border:1px solid var(--border,#263448);border-radius:9px;background:var(--panel,#101925);color:var(--text,#e5edf6)}
+.scanner-progress-heading{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:9px;font-size:12px}
+.scanner-progress-heading span,.scanner-progress-panel>small{color:var(--muted,#91a0b2);font-size:11px}
+.scanner-progress-track{height:8px;overflow:hidden;border-radius:99px;background:var(--surface,#202d3c);margin-bottom:8px}
+.scanner-progress-fill{height:100%;border-radius:99px;background:linear-gradient(90deg,#168b68,#49d6a0);transition:width .2s ease}
+.scanner-progress-complete{margin:10px 0;padding:9px 12px;border:1px solid rgba(54,214,160,.3);border-radius:8px;background:rgba(22,131,75,.12);color:#8ff5ce;font-size:11px}
