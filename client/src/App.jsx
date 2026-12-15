@@ -611,10 +611,10 @@ export default function App() {
         {!!scanRows.length && <div className="technical-engine-details">{scanRows.map(row => {
           const analysis = row.technicalAnalysis;
           const perfectV2Score = row.scanStatus === 'QUALIFIED' && Number(row.score) === 100;
-          if (!analysis) return <details key={row.symbol} className={'technical-engine-row' + (perfectV2Score ? ' v2-engine-perfect' : '')}><summary><b>{row.symbol}</b><span className="muted">Detailed analysis unavailable · {row.label || row.scanStatus}</span></summary><p>{(row.rejectionReasons || []).join(' ') || 'Insufficient validated candle history.'}</p></details>;
+          if (!analysis) return <details open key={row.symbol} className={'technical-engine-row' + (perfectV2Score ? ' v2-engine-perfect' : '')}><summary><b>{row.symbol}</b><span className="muted">Detailed analysis unavailable · {row.label || row.scanStatus}</span></summary><p>{(row.rejectionReasons || []).join(' ') || 'Insufficient validated candle history.'}</p></details>;
           const metric = analysis.metrics || {};
           const fmt = value => value == null || !Number.isFinite(Number(value)) ? '—' : Number(value).toFixed(2);
-          return <details key={row.symbol} className={'technical-engine-row' + (perfectV2Score ? ' v2-engine-perfect' : '')}>
+          return <details open key={row.symbol} className={'technical-engine-row' + (perfectV2Score ? ' v2-engine-perfect' : '')}>
             <summary><b>{row.symbol}{perfectV2Score && <span className="perfect-score-tag">100/100 · ALL CHECKS PASS</span>}</b><span>{row.side} · {row.score}/100</span><span>Entry {row.entryQualityScore}/100</span><span>5m {analysis.timeframes?.['5m']?.trend || '—'}</span><span>15m {analysis.timeframes?.['15m']?.trend || '—'}</span><span>1h {analysis.timeframes?.['1h']?.trend || '—'}</span></summary>
             <div className="technical-engine-grid">
               {analysis.categories?.map(item => <div key={item.name}><small>{item.name.toUpperCase()}</small><b>{row.side === 'SHORT' ? item.short : item.long}/{item.weight}</b></div>)}
