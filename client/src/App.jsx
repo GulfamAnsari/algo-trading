@@ -13,6 +13,7 @@ export default function App() {
   const [marketRegime, setMarketRegime] = useState(null);
   const [signalUpdatedAt, setSignalUpdatedAt] = useState(null);
   const [scanBusy, setScanBusy] = useState(false);
+  const [scanProgress, setScanProgress] = useState(null);
   const [historicalDiagnostics, setHistoricalDiagnostics] = useState(null);
   const [scanError, setScanError] = useState('');
   const [aiStatus, setAiStatus] = useState(null);
@@ -48,6 +49,57 @@ export default function App() {
   const [strategyToggleBusy, setStrategyToggleBusy] = useState('');
   const lastSignalFetchRef = useRef(0);
   const tradingSettingsLoadedRef = useRef(false);
+
+  const runSequentialScan = useCallback(async () => {
+    if (scanBusy) return;
+    const configured = market?.instruments || [];
+    const targets = configured.filter(item => selectedUniverse === 'CUSTOM'
+      ? item.universe === 'CUSTOM'
+      : selectedUniverse === 'ALL' || !selectedUniverse
+        ? true
+        : Array.isArray(item.universes) && item.universes.includes(selectedUniverse));
+    if (!targets.length) {
+      setScanError('No configured stocks found for ' + (selectedUniverse || 'the selected universe') + '. Refresh the instrument universe first.');
+      return;
+    }
+    setScanBusy(true);
+    setScanError('');
+    setScanProgress({ current: 0, total: targets.length, symbol: targets[0].symbol, completed: 0, failed: 0 });
+    setScanRows([]);
+    setSignals([]);
+    const completedRows = [];
+    const qualifiedSignals = [];
+    let regime = null;
+    let diagnostics = null;
+    for (let index = 0; index < targets.length; index += 1) {
+      const instrument = targets[index];
+      setScanProgress({ current: index + 1, total: targets.length, symbol: instrument.symbol, completed: index, failed: completedRows.filter(row => row.scanStatus === 'DATA_UNAVAILABLE').length });
+      try {
+        const result = await api.signals(selectedUniverse || 'ALL', instrument.symbol);
+        const row = result.scanned?.[0];
+        if (row) {
+          completedRows.push(row);
+          setScanRows([...completedRows]);
+        }
+        if (result.signals?.length) {
+          qualifiedSignals.push(...result.signals);
+          setSignals([...qualifiedSignals].sort((a,b) => b.score-a.score));
+        }
+        regime = result.marketRegime || regime;
+        diagnostics = result.historicalData || diagnostics;
+      } catch (error) {
+        completedRows.push({ symbol: instrument.symbol, side: 'NEUTRAL', score: 0, executable: false, scanStatus: 'DATA_UNAVAILABLE', label: 'DATA UNAVAILABLE', dataError: error.message, rejectionReasons: [error.message], reasons: [] });
+        setScanRows([...completedRows]);
+      }
+      setScanProgress({ current: index + 1, total: targets.length, symbol: instrument.symbol, completed: completedRows.length, failed: completedRows.filter(row => row.scanStatus === 'DATA_UNAVAILABLE').length });
+    }
+    setMarketRegime(regime);
+    setHistoricalDiagnostics(diagnostics);
+    setSignalUpdatedAt(new Date().toISOString());
+    lastSignalFetchRef.current = Date.now();
+    setScanProgress({ current: targets.length, total: targets.length, symbol: '', completed: completedRows.length, failed: completedRows.filter(row => row.scanStatus === 'DATA_UNAVAILABLE').length, done: true });
+    setScanBusy(false);
+  }, [market, selectedUniverse, scanBusy]);
   const [universeBusy, setUniverseBusy] = useState(false);
   const [chartSymbol, setChartSymbol] = useState('');
   const [chartInterval, setChartInterval] = useState('5min');
@@ -73,11 +125,6 @@ export default function App() {
       if (s.authenticated) {
         const m = await api.universe();
         setMarket(m);
-        if (Date.now() - lastSignalFetchRef.current >= 5 * 60 * 1000) {
-          lastSignalFetchRef.current = Date.now();
-          try { const signalData = await api.signals(selectedUniverse || undefined); setSignals(signalData.signals || []); setScanRows(signalData.scanned || []); setMarketRegime(signalData.marketRegime || null); setHistoricalDiagnostics(signalData.historicalData || null); setSignalUpdatedAt(signalData.generatedAt || new Date().toISOString()); setScanError(''); }
-          catch (signalError) { setScanError(signalError.message); console.warn('Signal generation unavailable:', signalError.message); }
-        }
         try { await api.monitorPaper(); } catch (monitorError) { console.warn('Paper monitor skipped:', monitorError.message); }
         setTrades(await api.trades());
         setLastRefresh(new Date().toISOString());
@@ -229,11 +276,7 @@ export default function App() {
       setTradingConfig(current => ({ ...current, strategySettings: result.strategySettings }));
       lastSignalFetchRef.current = 0;
       if (status?.authenticated) {
-        const signalData = await api.signals(selectedUniverse || undefined);
-        setSignals(signalData.signals || []);
-        setScanRows(signalData.scanned || []); setMarketRegime(signalData.marketRegime || null); setHistoricalDiagnostics(signalData.historicalData || null);
-        setSignalUpdatedAt(signalData.generatedAt || new Date().toISOString());
-        lastSignalFetchRef.current = Date.now();
+        await runSequentialScan();
       }
       setStrategyMessage(result.message);
     } catch (e) { setStrategyMessage(e.message); }
@@ -441,8 +484,14 @@ export default function App() {
         <p className="strategy-toggle-note">At least 3 strategies must be enabled for a signal to qualify for automated entries. Changes apply to the next scan; existing positions are not closed.</p>
         <div className="live-scanner-heading">
           <div><b>Live stock scanner</b><span>{scanRows.length} stocks checked · Scores refresh on completed 5-minute candles · Quotes refresh every 15 seconds</span></div>
-          <div className="live-scanner-actions"><small>{signalUpdatedAt ? 'Last scan ' + dateTime(signalUpdatedAt) : 'Waiting for first scan'}</small><button type="button" onClick={async () => { setScanBusy(true); setScanError(''); try { const result = await api.signals(selectedUniverse || undefined); setSignals(result.signals || []); setScanRows(result.scanned || []); setMarketRegime(result.marketRegime || null); setHistoricalDiagnostics(result.historicalData || null); setSignalUpdatedAt(result.generatedAt || new Date().toISOString()); } catch (e) { setScanError(e.message); } finally { setScanBusy(false); } }} disabled={scanBusy || !status?.authenticated}>{scanBusy ? 'Scanning…' : 'Scan now ↻'}</button></div>
+          <div className="live-scanner-actions"><small>{signalUpdatedAt ? 'Last scan ' + dateTime(signalUpdatedAt) : 'Waiting for first scan'}</small><button type="button" onClick={runSequentialScan} disabled={scanBusy || !status?.authenticated}>{scanBusy ? 'Scanning ' + (scanProgress?.current || 0) + '/' + (scanProgress?.total || 0) : 'Scan now ↻'}</button></div>
         </div>
+        {scanBusy && scanProgress && <div className="scanner-progress-panel" role="status" aria-live="polite">
+          <div className="scanner-progress-heading"><b>Scanning {scanProgress.symbol || 'stocks'}</b><span>{scanProgress.current} / {scanProgress.total} · {scanProgress.completed} completed · {scanProgress.failed} failed</span></div>
+          <div className="scanner-progress-track"><div className="scanner-progress-fill" style={{ width: ((scanProgress.current / Math.max(1, scanProgress.total)) * 100) + '%' }} /></div>
+          <small>Calculating each stock sequentially. Results appear as each stock finishes.</small>
+        </div>}
+        {!scanBusy && scanProgress?.done && <div className="scanner-progress-complete">Scan complete: {scanProgress.completed} stocks processed, {scanProgress.failed} data failures.</div>}
         {scanError && <div className="scanner-error">{scanError}</div>}
         <section className="market-regime-panel" aria-live="polite">
           <div className="market-regime-title"><div><b>NIFTY 50 market regime</b><span>Index-level confirmation · completed 5-minute candles</span></div><strong className={marketRegime?.regime==='BULLISH'?'positive':marketRegime?.regime==='BEARISH'?'negative':'muted'}>{marketRegime?.regime || 'WAITING'}</strong></div>
