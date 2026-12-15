@@ -2,6 +2,7 @@ import os, io, json, time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from pathlib import Path
+from dotenv import load_dotenv
 import numpy as np, pandas as pd, requests, joblib
 from fastapi import FastAPI, HTTPException, UploadFile, File
 from pydantic import BaseModel, Field
@@ -11,6 +12,7 @@ from sklearn.metrics import roc_auc_score, brier_score_loss
 from sklearn.preprocessing import StandardScaler
 
 ROOT=Path(__file__).parent
+load_dotenv(ROOT/".env")
 MODELS=Path(os.getenv("AI_MODEL_DIR",ROOT/"models"))
 MODELS.mkdir(parents=True,exist_ok=True)
 app=FastAPI(title="Algo Trading AI Intelligence",version="1.1.0")
