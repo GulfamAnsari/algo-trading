@@ -1,4 +1,6 @@
 import os, io, json, time
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from pathlib import Path
 import numpy as np, pandas as pd, requests, joblib
 from fastapi import FastAPI, HTTPException, UploadFile, File
@@ -50,23 +52,52 @@ def make_features(candles):
     return x[FEATURES] if len(x) else None
 
 def get_news():
+    """Fetch today's StockMunch headlines. Credentials are read only from the AI service environment."""
     url=os.getenv("STOCKMUNCH_NEWS_URL","").strip()
     if not url: return [],"NOT_CONFIGURED"
     if time.time()-cache["at"]<60: return cache["news"],cache["status"]
     try:
-        headers={}
-        key=os.getenv("STOCKMUNCH_API_KEY","")
+        headers={"Accept":"application/json"}
+        key=os.getenv("STOCKMUNCH_API_KEY","").strip()
         if key: headers["Authorization"]="Bearer "+key
-        response=requests.get(url,headers=headers,timeout=3)
+        today=datetime.now(ZoneInfo("Asia/Kolkata")).date()
+        lookback=max(0,min(int(os.getenv("STOCKMUNCH_NEWS_LOOKBACK_DAYS","1")),7))
+        params={
+            "from":(today-timedelta(days=lookback-1)).isoformat(),
+            "to":today.isoformat(),
+            "limit":min(100,max(1,int(os.getenv("STOCKMUNCH_NEWS_LIMIT","100")))),
+            "sort":"published_at",
+            "order":"desc",
+            "page":1
+        }
+        response=requests.get(url,headers=headers,params=params,timeout=8)
         response.raise_for_status()
         payload=response.json()
-        rows=payload if isinstance(payload,list) else next((payload[k] for k in ("news","articles","data","results") if isinstance(payload.get(k),list)),[])
+        rows=payload if isinstance(payload,list) else []
+        if isinstance(payload,dict):
+            for key_name in ("news","articles","data","results"):
+                value=payload.get(key_name)
+                if isinstance(value,list):
+                    rows=value
+                    break
+                if isinstance(value,dict):
+                    nested=next((value[k] for k in ("news","articles","items","results") if isinstance(value.get(k),list)),None)
+                    if nested is not None:
+                        rows=nested
+                        break
         items=[]
-        for item in rows[:100]:
-            if isinstance(item,dict):
-                title=item.get("title") or item.get("headline") or ""
-                body=item.get("summary") or item.get("description") or item.get("content") or ""
-                if title or body: items.append({"symbol":str(item.get("symbol") or item.get("ticker") or "").upper(),"text":str(title)+". "+str(body)})
+        seen=set()
+        for item in rows[:params["limit"]]:
+            if not isinstance(item,dict): continue
+            title=item.get("title") or item.get("headline") or ""
+            body=item.get("summary") or item.get("description") or item.get("content") or ""
+            text_value=(str(title)+". "+str(body)).strip(" .")
+            if not text_value: continue
+            symbol=str(item.get("symbol") or item.get("ticker") or "").upper().strip()
+            identity=(symbol,text_value[:500].lower())
+            if identity in seen: continue
+            seen.add(identity)
+            items.append({"symbol":symbol,"text":text_value,"publishedAt":item.get("published_at") or item.get("publishedAt") or item.get("created_at")})
         cache.update(at=time.time(),news=items,status="AVAILABLE" if items else "EMPTY_FEED")
         return items,cache["status"]
     except Exception as exc:
