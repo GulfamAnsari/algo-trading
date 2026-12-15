@@ -786,7 +786,7 @@ async function executePaperSignalCycle(session) {
     await writeJson('orders.json', orders);
     break;
   }
-  return { created, candidates: candidates.length, rejectedCount: (payload.rejected || []).length, generatedAt: payload.generatedAt, reason: created ? `Paper order simulated and filled for ${created.symbol}.` : (rejections[0] || 'No candidate passed final risk checks.'), rejections };
+  return { created, candidates: candidates.length, rejectedCount: (payload.rejected || []).length, generatedAt: payload.generatedAt, completedStocks: (payload.scanned || []).map(item => ({ symbol: item.symbol, side: item.side, score: item.score, executable: Boolean(item.executable), scanStatus: item.scanStatus || (item.executable ? 'ELIGIBLE' : 'REJECTED'), label: item.label, rejectionReasons: item.rejectionReasons || [], reasons: item.reasons || [], dataError: item.dataError || null })), completedCount: (payload.scanned || []).length, scanStatus: 'COMPLETED', reason: created ? `Paper order simulated and filled for ${created.symbol}.` : (rejections[0] || 'No candidate passed final risk checks.'), rejections };
 }
 
 let runnerBusy = false;
@@ -823,7 +823,7 @@ setInterval(async () => {
       const result = await executeGeneratedLiveSignals();
       if (result.submitted?.length) console.log('[live-auto] submitted', result.submitted.map(item => item.brokerOrderId));
     }
-  } catch (error) { console.error('[strategy-runner] cycle blocked:', error.message); try { await writeJson('runner-status.json', { checkedAt: new Date().toISOString(), error: error.message, reason: `Cycle failed: ${error.message}` }); } catch {} }
+  } catch (error) { console.error('[strategy-runner] cycle blocked:', error.message); try { const previous = await readJson('runner-status.json', {}); await writeJson('runner-status.json', { ...previous, checkedAt: new Date().toISOString(), scanStatus: 'FAILED', error: error.message, reason: `Cycle failed: ${error.message}`, completedStocks: previous.completedStocks || [], completedCount: previous.completedCount || 0 }); } catch {} }
   finally { runnerBusy = false; }
 }, 60 * 1000);
 
