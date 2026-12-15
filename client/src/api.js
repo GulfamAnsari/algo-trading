@@ -30,7 +30,7 @@ export const api = {
   universe: () => request('/api/market/universe'),
   stock: symbol => request('/api/market/' + encodeURIComponent(symbol)),
   trades: () => request('/api/trades'),
-  signals: universe => request('/api/signals' + (universe ? '?universe=' + encodeURIComponent(universe) : '')),
+  signals: (universe, symbol) => request('/api/signals?' + new URLSearchParams({ ...(universe ? { universe } : {}), ...(symbol ? { symbol } : {}) }).toString()),
   signalHistory: limit => request('/api/signals/history' + (limit ? '?limit=' + encodeURIComponent(limit) : '')),
   tradingConfig: () => request('/api/trading/config'),
   updateStrategies: strategies => request('/api/trading/strategies', { method: 'PATCH', body: JSON.stringify({ strategies }) }),
