@@ -525,14 +525,20 @@ export default function App() {
               <div><small>ADX 14 <button type="button" className="indicator-info" title="Average Directional Index measures trend strength, not direction. ADX at or above 20 confirms sufficient trend strength for the DI directional component." aria-label="ADX information">i</button></small><b>5m {fmt(analysis.timeframes?.['5m']?.adx14)} · 15m {fmt(analysis.timeframes?.['15m']?.adx14)} · 1h {fmt(analysis.timeframes?.['1h']?.adx14)}</b></div>
               <div><small>+DI / -DI <button type="button" className="indicator-info" title="Positive and Negative Directional Indicators compare upward and downward movement. +DI above -DI is bullish; -DI above +DI is bearish. Used with ADX ≥ 20." aria-label="Directional indicators information">i</button></small><b>5m {fmt(analysis.timeframes?.['5m']?.plusDI14)} / {fmt(analysis.timeframes?.['5m']?.minusDI14)} · 15m {fmt(analysis.timeframes?.['15m']?.plusDI14)} / {fmt(analysis.timeframes?.['15m']?.minusDI14)} · 1h {fmt(analysis.timeframes?.['1h']?.plusDI14)} / {fmt(analysis.timeframes?.['1h']?.minusDI14)}</b></div>
               <div><small>EMA ALIGNMENT <button type="button" className="indicator-info" title="The engine checks price versus EMA 9, EMA stacking through 20/50 and the available 100/200 averages. Missing long-period averages are excluded rather than treated as a pass." aria-label="EMA alignment information">i</button></small><b>5m {analysis.timeframes?.['5m']?.emaAlignment || '—'} · 15m {analysis.timeframes?.['15m']?.emaAlignment || '—'} · 1h {analysis.timeframes?.['1h']?.emaAlignment || '—'}</b></div>
+              <div><small>SMA 20 / 50 / 200</small><b>{fmt(metric.sma?.[20])} / {fmt(metric.sma?.[50])} / {fmt(metric.sma?.[200])}</b></div>
+              <div><small>ICHIMOKU TENKAN / KIJUN</small><b>{fmt(metric.ichimoku?.tenkan)} / {fmt(metric.ichimoku?.kijun)} · CLOUD {metric.ichimoku?.cloud || '—'}</b></div>
               <div><small>ATR 14 / ATR %</small><b>{fmt(metric.atr14)} / {fmt(metric.atrPct)}%</b></div>
               <div><small>SUPERTREND</small><b>{metric.supertrend?.direction || '—'} · {fmt(metric.supertrend?.value)}</b></div>
               <div><small>STOCH RSI K / D</small><b>{fmt(metric.stochasticRsi?.k)} / {fmt(metric.stochasticRsi?.d)}</b></div>
-              <div><small>ROC 10</small><b>{fmt(metric.roc10)}%</b></div>
+              <div><small>ROC 10 / MOMENTUM 10</small><b>{fmt(metric.roc10)}% / {fmt(metric.momentum10)}</b></div>
+              <div><small>WILLIAMS %R</small><b>{fmt(metric.williamsR14)}</b></div>
               <div><small>VWAP SLOPE / DISTANCE</small><b>{fmt(metric.vwapSlopePct)}% / {fmt(metric.vwapDistanceAtr)} ATR</b></div>
               <div><small>RELATIVE VOLUME / EXPANSION</small><b>{fmt(metric.relativeVolume)}× / {fmt(metric.volumeExpansion)}×</b></div>
               <div><small>ADX / +DI / -DI</small><b>{fmt(metric.adx14)} / {fmt(metric.plusDI14)} / {fmt(metric.minusDI14)}</b></div>
               <div><small>BOLLINGER WIDTH</small><b>{fmt(metric.bollingerBandwidthPct)}%</b></div>
+              <div><small>KELTNER CHANNELS</small><b>{fmt(metric.keltner?.lower)} / {fmt(metric.keltner?.middle)} / {fmt(metric.keltner?.upper)}</b></div>
+              <div><small>HISTORICAL VOLATILITY 20</small><b>{fmt(metric.historicalVolatility20)}%</b></div>
+              <div><small>ACCUMULATION / DISTRIBUTION</small><b>{fmt(metric.adLine)}</b></div>
               <div><small>RS VS NIFTY</small><b>{fmt(metric.relativeStrengthVsNiftyPct)}%</b></div>
               <div><small>OPENING RANGE</small><b>{metric.openingRange?.breakout || '—'} · {fmt(metric.openingRange?.high)} / {fmt(metric.openingRange?.low)}</b></div>
               <div><small>RSI DIVERGENCE</small><b>{metric.divergence || '—'}</b></div>
@@ -542,6 +548,8 @@ export default function App() {
               <div><small>SECTOR TREND</small><b>{metric.sectorTrend || '—'}</b></div>
             </div>
             <div className="technical-engine-grid metrics">
+              <div><small>CORE GATES</small><b>{analysis.coreGatesPassed ? 'ALL PASS' : 'BLOCKED'}</b></div>
+              {Object.entries(analysis.coreGates || {}).map(([name, gate]) => <div key={name}><small>{name.replaceAll(/([A-Z])/g,' $1').toUpperCase()}</small><b className={gate.passed ? 'positive' : 'negative'}>{gate.passed ? 'PASS' : 'FAIL'}</b></div>)}
               <div><small>TECHNICAL ENGINE</small><b>{row.qualification?.technicalPassed ? 'PASS' : 'FAIL'}</b></div>
               <div><small>MINIMUM SCORE</small><b>{row.qualification?.scorePassed ? 'PASS' : 'FAIL'} · {row.score ?? '—'}/{row.qualification?.minimumScore ?? tradingSettings.minSignalScore}</b></div>
               <div><small>ENTRY QUALITY</small><b>{row.qualification?.entryQualityPassed ? 'PASS' : 'FAIL'} · {row.qualification?.entryQualityScore ?? '—'}/100</b></div>
