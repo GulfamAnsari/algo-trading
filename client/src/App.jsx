@@ -510,7 +510,7 @@ export default function App() {
           <div className="scanner-progress-track"><div className="scanner-progress-fill" style={{ width: (scanProgress?.done ? 100 : 0) + '%' }} /></div>
           <small>Automatic scanning is linked to the paper strategy and repeats every 5 minutes. Use “Scan now” to run an additional scan.</small>
         </div>}
-        {!scanBusy && scanProgress?.done && <div className="scanner-progress-complete">Scan complete: {scanProgress.completed} stocks processed, {scanProgress.failed} data failures.</div>
+        {!scanBusy && scanProgress?.done && <div className="scanner-progress-complete">Scan complete: {scanProgress.completed} stocks processed, {scanProgress.failed} data failures.</div>}
         {scanError && <div className="scanner-error">{scanError}</div>}
         <section className="market-regime-panel" aria-live="polite">
           <div className="market-regime-title"><div><b>NIFTY 50 market regime</b><span>Index-level confirmation · completed 5-minute candles</span></div><strong className={marketRegime?.regime==='BULLISH'?'positive':marketRegime?.regime==='BEARISH'?'negative':'muted'}>{marketRegime?.regime || 'WAITING'}</strong></div>
