@@ -61,7 +61,7 @@ def get_news():
         key=os.getenv("STOCKMUNCH_API_KEY","").strip()
         if key: headers["Authorization"]="Bearer "+key
         today=datetime.now(ZoneInfo("Asia/Kolkata")).date()
-        lookback=max(0,min(int(os.getenv("STOCKMUNCH_NEWS_LOOKBACK_DAYS","1")),7))
+        lookback=max(1,min(int(os.getenv("STOCKMUNCH_NEWS_LOOKBACK_DAYS","1")),7))
         params={
             "from":(today-timedelta(days=lookback-1)).isoformat(),
             "to":today.isoformat(),
