@@ -7,7 +7,10 @@ export const dataDir = path.resolve(here, '../data');
 
 export async function readJson(name, fallback) {
   try {
-    return JSON.parse(await fs.readFile(path.join(dataDir, name), 'utf8'));
+    const raw = await fs.readFile(path.join(dataDir, name), 'utf8');
+    try { return JSON.parse(raw); } catch (error) {
+      throw new Error(`Local data file ${name} contains invalid JSON (${Buffer.byteLength(raw, 'utf8')} bytes): ${error.message}`);
+    }
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
     await writeJson(name, fallback);
