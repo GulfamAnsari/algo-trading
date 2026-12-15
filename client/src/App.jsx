@@ -50,6 +50,7 @@ export default function App() {
   const [strategyToggleBusy, setStrategyToggleBusy] = useState('');
   const lastSignalFetchRef = useRef(0);
   const tradingSettingsLoadedRef = useRef(false);
+  const scanRunnerRef = useRef(null);
 
   const runSequentialScan = useCallback(async () => {
     if (scanBusy) return;
@@ -101,6 +102,17 @@ export default function App() {
     setScanProgress({ current: targets.length, total: targets.length, symbol: '', completed: completedRows.length, failed: completedRows.filter(row => row.scanStatus === 'DATA_UNAVAILABLE').length, done: true });
     setScanBusy(false);
   }, [market, selectedUniverse, scanBusy]);
+
+  // Link the scanner lifecycle to the active paper strategy.
+  scanRunnerRef.current = runSequentialScan;
+  useEffect(() => {
+    const paperSessionActive = tradingConfig?.session?.running && tradingConfig.session.mode === 'PAPER';
+    if (!paperSessionActive || !status?.authenticated || !market?.instruments?.length) return undefined;
+    scanRunnerRef.current?.();
+    const timer = window.setInterval(() => scanRunnerRef.current?.(), 5 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [tradingConfig?.session?.running, tradingConfig?.session?.mode, status?.authenticated, market?.instruments?.length, selectedUniverse]);
+
   const [universeBusy, setUniverseBusy] = useState(false);
   const [chartSymbol, setChartSymbol] = useState('');
   const [chartInterval, setChartInterval] = useState('5min');
@@ -484,7 +496,7 @@ export default function App() {
         </div>
         <p className="strategy-toggle-note">At least 3 strategies must be enabled for a signal to qualify for automated entries. Changes apply to the next scan; existing positions are not closed.</p>
         <div className="live-scanner-heading">
-          <div><b>Live stock scanner</b><span>{scanRows.length} stocks checked · Scores refresh on completed 5-minute candles · Quotes refresh every 15 seconds</span></div>
+          <div><b>Live stock scanner</b><span>{tradingConfig?.session?.running && tradingConfig.session.mode === 'PAPER' ? 'AUTO-SCAN ACTIVE · ' : ''}{scanRows.length} stocks checked · {tradingConfig?.session?.running && tradingConfig.session.mode === 'PAPER' ? 'Repeats every 5 minutes with paper strategy' : 'Scores refresh on completed 5-minute candles'} · Quotes refresh every 15 seconds</span></div>
           <div className="live-scanner-actions"><small>{signalUpdatedAt ? 'Last scan ' + dateTime(signalUpdatedAt) : 'Waiting for first scan'}</small><button type="button" onClick={runSequentialScan} disabled={scanBusy || !status?.authenticated}>{scanBusy ? 'Scanning ' + (scanProgress?.current || 0) + '/' + (scanProgress?.total || 0) : 'Scan now ↻'}</button></div>
         </div>
         {scanBusy && scanProgress && <div className="scanner-progress-panel" role="status" aria-live="polite">
@@ -492,7 +504,12 @@ export default function App() {
           <div className="scanner-progress-track"><div className="scanner-progress-fill" style={{ width: ((scanProgress.current / Math.max(1, scanProgress.total)) * 100) + '%' }} /></div>
           <small>Calculating each stock sequentially. Results appear as each stock finishes.</small>
         </div>}
-        {!scanBusy && scanProgress?.done && <div className="scanner-progress-complete">Scan complete: {scanProgress.completed} stocks processed, {scanProgress.failed} data failures.</div>}
+        {!scanBusy && tradingConfig?.session?.running && tradingConfig.session.mode === 'PAPER' && <div className="scanner-progress-panel" role="status">
+          <div className="scanner-progress-heading"><b>Paper strategy scanner is active</b><span>{scanProgress?.done ? scanProgress.completed + ' / ' + scanProgress.total + ' stocks processed' : 'Preparing first scan'}</span></div>
+          <div className="scanner-progress-track"><div className="scanner-progress-fill" style={{ width: (scanProgress?.done ? 100 : 0) + '%' }} /></div>
+          <small>Automatic scanning is linked to the paper strategy and repeats every 5 minutes. Use “Scan now” to run an additional scan.</small>
+        </div>}
+        {!scanBusy && scanProgress?.done && <div className="scanner-progress-complete">Scan complete: {scanProgress.completed} stocks processed, {scanProgress.failed} data failures.</div>
         {scanError && <div className="scanner-error">{scanError}</div>}
         <section className="market-regime-panel" aria-live="polite">
           <div className="market-regime-title"><div><b>NIFTY 50 market regime</b><span>Index-level confirmation · completed 5-minute candles</span></div><strong className={marketRegime?.regime==='BULLISH'?'positive':marketRegime?.regime==='BEARISH'?'negative':'muted'}>{marketRegime?.regime || 'WAITING'}</strong></div>
