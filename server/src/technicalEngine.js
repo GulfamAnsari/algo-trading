@@ -1,6 +1,6 @@
 import { calculateIndicators, rsi as calculateRsi, ema as calculateEma, sma as calculateSma } from './indicators.js';
 
-export const TECHNICAL_ENGINE_VERSION = '2.1.0';
+export const TECHNICAL_ENGINE_VERSION = '2.2.0';
 export const TECHNICAL_TIMEFRAMES = Object.freeze(['5m', '15m', '1h']);
 const mean = values => values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
 const last = values => values.length ? values.at(-1) : null;
@@ -204,7 +204,7 @@ function timeframeSnapshot(candles) {
   };
 }
 
-export function evaluateTechnicalSetup({ instrument = {}, candles5m = [], candles15m = [], candles1h = [], marketRegime = null, marketReferenceCloses = [], minScore = 80 } = {}) {
+export function evaluateTechnicalSetup({ instrument = {}, candles5m = [], candles15m = [], candles1h = [], marketRegime = null, marketReferenceCloses = [], minScore = 80, minRelativeVolume = 0.8 } = {}) {
   const symbol = instrument.symbol || 'UNKNOWN';
   if (!Array.isArray(candles5m) || candles5m.length < 200) {
     return { symbol, side: 'NEUTRAL', score: 0, entryQualityScore: 0, executable: false, label: 'INSUFFICIENT 5M HISTORY', timeframeReady: false, reasons: [], rejectionReasons: ['At least 200 completed 5-minute candles are required for stable long-period EMA warm-up.'], technicalAnalysis: null };
@@ -258,7 +258,10 @@ export function evaluateTechnicalSetup({ instrument = {}, candles5m = [], candle
     vwap, vwapSlopePct, vwapDistanceAtr, relativeVolume, volumeExpansion, mfi14: mfi,
     obvSlope, bollingerBandwidthPct: bbBandwidthPct, divergence, openingRange: orb, donchianBreakout: price > Number(priorChannelHigh) ? 'BULLISH' : price < Number(priorChannelLow) ? 'BEARISH' : 'NONE',
     priceAction, candlePattern: latestPattern, previousDay, supportResistance: levels,
-    cci20: numberOrNull(base.cci20), relativeStrengthVsNiftyPct: relativeStrengthPct,
+    cci20: numberOrNull(base.cci20), williamsR14: numberOrNull(base.williamsR14), momentum10: numberOrNull(base.momentum10),
+    adLine: numberOrNull(base.adLine), historicalVolatility20: numberOrNull(base.historicalVolatility20),
+    bollinger: base.bollinger, keltner: base.keltner, ichimoku: base.ichimoku,
+    sma: base.sma, ema: base.ema, relativeStrengthVsNiftyPct: relativeStrengthPct,
     sectorTrend: 'UNAVAILABLE_NO_SECTOR_INDEX_MAPPING'
   };
   const category = (name, weight, long, short) => ({ name, weight, long: Math.round(long * 100) / 100, short: Math.round(short * 100) / 100 });
@@ -301,6 +304,13 @@ export function evaluateTechnicalSetup({ instrument = {}, candles5m = [], candle
   const score = Math.round(side === 'LONG' ? longPoints : side === 'SHORT' ? shortPoints : Math.max(longPoints, shortPoints));
   const entryRaw = side === 'LONG' ? entryLong : side === 'SHORT' ? entryShort : Math.max(entryLong, entryShort);
   const entryQualityScore = Math.round(entryRaw / 10 * 100);
+  const coreGates = {
+    ema9: { passed: side === 'LONG' ? finite(base.ema?.[9]) && finite(base.ema?.[20]) && base.ema[9] > base.ema[20] : side === 'SHORT' ? finite(base.ema?.[9]) && finite(base.ema?.[20]) && base.ema[9] < base.ema[20] : false, value: base.ema?.[9] ?? null, reference: base.ema?.[20] ?? null },
+    adx: { passed: finite(adx14) && adx14 >= 20, value: adx14, minimum: 20 },
+    directionalIndex: { passed: side === 'LONG' ? finite(base.plusDI14) && finite(base.minusDI14) && base.plusDI14 > base.minusDI14 : side === 'SHORT' ? finite(base.plusDI14) && finite(base.minusDI14) && base.minusDI14 > base.plusDI14 : false, plusDI: base.plusDI14 ?? null, minusDI: base.minusDI14 ?? null },
+    relativeVolume: { passed: finite(relativeVolume) && relativeVolume >= Number(minRelativeVolume), value: relativeVolume, minimum: Number(minRelativeVolume) }
+  };
+  const coreGatesPassed = Object.values(coreGates).every(gate => gate.passed);
   const timeframeReady = trend5.status === 'AVAILABLE' && trend15.status === 'AVAILABLE' && trend1h.status === 'AVAILABLE';
   const extensionOk = vwapDistanceAtr != null && Math.abs(vwapDistanceAtr) <= 2;
   const divergenceConflict = side === 'LONG' ? divergence === 'BEARISH' : side === 'SHORT' ? divergence === 'BULLISH' : false;
@@ -311,7 +321,11 @@ export function evaluateTechnicalSetup({ instrument = {}, candles5m = [], candle
   if (!extensionOk) rejectionReasons.push('Price is more than 2 ATR from VWAP or VWAP distance is unavailable.');
   if (divergenceConflict) rejectionReasons.push('Momentum divergence conflicts with the proposed direction.');
   if (relativeVolume == null) rejectionReasons.push('Relative volume is unavailable; 20 prior completed candles are required.');
-  const executable = timeframeReady && side !== 'NEUTRAL' && score >= Number(minScore) && entryQualityScore >= 60 && extensionOk && !divergenceConflict;
+  if (!coreGates.ema9.passed) rejectionReasons.push('Core gate failed: EMA 9 is not aligned with EMA 20 for the proposed direction.');
+  if (!coreGates.adx.passed) rejectionReasons.push('Core gate failed: ADX is below 20 or unavailable.');
+  if (!coreGates.directionalIndex.passed) rejectionReasons.push('Core gate failed: +DI / -DI does not confirm the proposed direction.');
+  if (!coreGates.relativeVolume.passed) rejectionReasons.push('Core gate failed: relative volume is below ' + Number(minRelativeVolume) + '× or unavailable.');
+  const executable = timeframeReady && side !== 'NEUTRAL' && score >= Number(minScore) && entryQualityScore >= 60 && extensionOk && !divergenceConflict && coreGatesPassed;
   const stopDistance = atr && atr > 0 ? atr * 1.2 : null;
   const rewardDistance = stopDistance ? stopDistance * 1.5 : null;
   const direction = side === 'LONG' ? 1 : -1;
@@ -327,7 +341,7 @@ export function evaluateTechnicalSetup({ instrument = {}, candles5m = [], candle
     volumeRatio: relativeVolume,
     technicalAnalysis: {
       engineVersion: TECHNICAL_ENGINE_VERSION, timeframes: { '5m': trend5, '15m': trend15, '1h': trend1h },
-      categories, metrics, entryQuality: { score: entryQualityScore, extensionOk, divergenceConflict, checks: { vwapExtension: extensionOk, noOpposingDivergence: !divergenceConflict, candleCloseStrength: side === 'LONG' ? closeLocation >= 0.65 : side === 'SHORT' ? closeLocation <= 0.35 : false } },
+      categories, metrics, coreGates, coreGatesPassed, entryQuality: { score: entryQualityScore, extensionOk, divergenceConflict, checks: { vwapExtension: extensionOk, noOpposingDivergence: !divergenceConflict, candleCloseStrength: side === 'LONG' ? closeLocation >= 0.65 : side === 'SHORT' ? closeLocation <= 0.35 : false } },
       weights: { trend: 20, momentum: 15, volume: 15, marketAndRelativeStrength: 15, priceActionAndBreakout: 15, volatility: 10, entryQuality: 10 }
     },
     disclaimer: 'Deterministic rule-based technical ranking, not a probability or guarantee. Sector index data is not mapped. Confirm live quote, liquidity, market regime and risk limits before execution.'
