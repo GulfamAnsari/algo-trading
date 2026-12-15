@@ -803,7 +803,7 @@ async function executePaperSignalCycle(session) {
   const openTrades = trades.filter(item => item.status === 'OPEN');
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   const todayTrades = trades.filter(item => item.createdAt && new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(item.createdAt)) === today);
-  if (todayTrades.length >= Number(settings.maxTradesPerDay) || openTrades.length >= Number(settings.maxConcurrentPositions)) return { skipped: true, reason: `Risk limit reached: ${todayTrades.length}/${settings.maxTradesPerDay} daily trades, ${openTrades.length}/${settings.maxConcurrentPositions} open positions.` };
+  if (todayTrades.length >= Number(settings.maxTradesPerDay) || openTrades.length >= Number(settings.maxConcurrentPositions)) return { skipped: true, completedStocks, completedCount: completedStocks.length, scanStatus: 'COMPLETED', progress: { current: instruments.length, total: instruments.length, percent: 100, activeSymbol: null }, reason: `Risk limit reached: ${todayTrades.length}/${settings.maxTradesPerDay} daily trades, ${openTrades.length}/${settings.maxConcurrentPositions} open positions.` };
   let created = null;
   for (const signal of candidates) {
     if (openTrades.some(item => item.symbol === signal.symbol)) { rejections.push(`${signal.symbol}: already has an open position.`); continue; }
