@@ -45,6 +45,12 @@ test('technical engine returns explainable multi-timeframe diagnostics and bound
   assert.ok(result.technicalAnalysis.timeframes['15m'].trend);
   assert.ok(result.technicalAnalysis.timeframes['1h'].trend);
   assert.ok(result.technicalAnalysis.metrics.atr14 > 0);
+  assert.ok(result.technicalAnalysis.metrics.historicalVolatility20 > 0);
+  assert.ok(result.technicalAnalysis.metrics.williamsR14 != null);
+  assert.ok(result.technicalAnalysis.metrics.momentum10 != null);
+  assert.ok(result.technicalAnalysis.metrics.ichimoku);
+  assert.ok(result.technicalAnalysis.coreGates);
+  assert.equal(typeof result.technicalAnalysis.coreGatesPassed, 'boolean');
   for (const timeframe of ['5m', '15m', '1h']) {
     const snapshot = result.technicalAnalysis.timeframes[timeframe];
     assert.ok(snapshot.ema9 != null && snapshot.ema20 != null && snapshot.ema50 != null);
