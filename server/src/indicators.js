@@ -105,17 +105,47 @@ export function calculateIndicators(candles) {
   const base = c.length >= 26 ? (Math.max(...h.slice(-26)) + Math.min(...l.slice(-26))) / 2 : null;
   const chikou = c.length >= 52 ? (Math.max(...h.slice(-52)) + Math.min(...l.slice(-52))) / 2 : null;
   const keltnerMid = ema(c, 20);
+  const williamsR = c.map((value, i) => {
+    if (i < 13) return null;
+    const hh = Math.max(...h.slice(i - 13, i + 1)), ll = Math.min(...l.slice(i - 13, i + 1));
+    return hh === ll ? -50 : ((hh - value) / (hh - ll)) * -100;
+  });
+  const momentum10 = c.map((value, i) => i < 10 ? null : value - c[i - 10]);
+  const roc10 = c.map((value, i) => i < 10 || !c[i - 10] ? null : (value / c[i - 10] - 1) * 100);
+  const adLine = [];
+  let adRunning = 0;
+  candles.forEach((candle, i) => {
+    const range = candle.high - candle.low;
+    const multiplier = range > 0 ? ((candle.close - candle.low) - (candle.high - candle.close)) / range : 0;
+    adRunning += multiplier * (Number(candle.volume) || 0);
+    adLine.push(adRunning);
+  });
+  const logReturns = c.map((value, i) => i && c[i - 1] > 0 && value > 0 ? Math.log(value / c[i - 1]) : null);
+  const historicalVolatility = c.map((_, i) => {
+    if (i < 20) return null;
+    const sample = logReturns.slice(i - 19, i + 1);
+    if (sample.some(value => value == null)) return null;
+    const avg = mean(sample);
+    const variance = mean(sample.map(value => (value - avg) ** 2));
+    return Math.sqrt(variance) * Math.sqrt(252 * 75) * 100;
+  });
+  const ichimokuTenkan = c.map((_, i) => i < 8 ? null : (Math.max(...h.slice(i - 8, i + 1)) + Math.min(...l.slice(i - 8, i + 1))) / 2);
+  const ichimokuKijun = c.map((_, i) => i < 25 ? null : (Math.max(...h.slice(i - 25, i + 1)) + Math.min(...l.slice(i - 25, i + 1))) / 2);
+  const ichimokuSpanB = c.map((_, i) => i < 51 ? null : (Math.max(...h.slice(i - 51, i + 1)) + Math.min(...l.slice(i - 51, i + 1))) / 2);
+  const ichimokuSpanA = ichimokuTenkan.map((value, i) => value == null || ichimokuKijun[i] == null ? null : (value + ichimokuKijun[i]) / 2);
+  const bollingerBandwidth = c.map((_, i) => upper[i] == null || lower[i] == null || !mid[i] ? null : (upper[i] - lower[i]) / mid[i] * 100);
   return {
     price: lastCandle.close,
     ema: { 9: last(ema(c, 9)), 20: last(ema(c, 20)), 50: last(ema(c, 50)), 100: last(ema(c, 100)), 200: last(ema(c, 200)) },
     sma: { 20: last(mid), 50: last(sma(c, 50)), 100: last(sma(c, 100)), 200: last(sma(c, 200)) },
     rsi14: last(rsi(c)), macd: { line: last(macd), signal: last(macdSignal), histogram: last(macd.map((x, i) => x == null || macdSignal[i] == null ? null : x - macdSignal[i])) },
-    stochastic14: last(stoch), cci20: last(cci), vwap: last(vwap), obv: last(obv), mfi14: last(mfi),
-    atr14: last(atr), bollinger: { upper: last(upper), middle: last(mid), lower: last(lower) },
-    keltner: { middle: last(keltnerMid), upper: last(keltnerMid) == null || last(atr) == null ? null : last(keltnerMid) + 2 * last(atr), lower: last(keltnerMid) == null || last(atr) == null ? null : last(keltnerMid) - 2 * last(atr) },
+    stochastic14: last(stoch), cci20: last(cci), williamsR14: last(williamsR), momentum10: last(momentum10), roc10: last(roc10), vwap: last(vwap), obv: last(obv), mfi14: last(mfi), adLine: last(adLine), adLineSeries: adLine.slice(-30), historicalVolatility20: last(historicalVolatility),
+    atr14: last(atr), atrPct: last(atr) && lastCandle.close ? last(atr) / lastCandle.close * 100 : null,
+    bollinger: { upper: last(upper), middle: last(mid), lower: last(lower), bandwidthPct: last(bollingerBandwidth) },
+    keltner: { middle: last(keltnerMid), upper: last(keltnerMid) == null || last(atr) == null ? null : last(keltnerMid) + 1.5 * last(atr), lower: last(keltnerMid) == null || last(atr) == null ? null : last(keltnerMid) - 1.5 * last(atr) },
     adx14: last(adx), plusDI14: last(plusDI), minusDI14: last(minusDI), supertrendProxy: last(ema(c, 10)), parabolicSar: last(psar),
     donchian20: { upper: last(highest), lower: last(lowest) },
-    ichimoku: { tenkan: conversion, kijun: base, spanB: chikou },
+    ichimoku: { tenkan: last(ichimokuTenkan), kijun: last(ichimokuKijun), spanA: last(ichimokuSpanA), spanB: last(ichimokuSpanB), cloud: last(ichimokuSpanA) == null || last(ichimokuSpanB) == null ? 'UNAVAILABLE' : lastCandle.close > Math.max(last(ichimokuSpanA), last(ichimokuSpanB)) ? 'ABOVE' : lastCandle.close < Math.min(last(ichimokuSpanA), last(ichimokuSpanB)) ? 'BELOW' : 'INSIDE' },
     pivots: { pivot, r1: 2 * pivot - prior.low, s1: 2 * pivot - prior.high, r2: pivot + prior.high - prior.low, s2: pivot - prior.high + prior.low },
     volume: last(v), volumeSma20: last(sma(v, 20)), obvSeries: obv.slice(-30)
   };
