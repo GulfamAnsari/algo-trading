@@ -40,3 +40,16 @@ test('splits quote requests into batches of at most 25 instruments', () => {
   assert.deepEqual(batches.flat(), instruments);
   assert.throws(() => chunkKotakQuoteInstruments(instruments, 26), /between 1 and 25/);
 });
+
+test('parses adjacent Kotak JSON quote envelopes without dropping quote rows', async () => {
+  const { parseKotakJsonResponse } = await import('../src/kotakNeo.js');
+  const parsed = parseKotakJsonResponse('{"data":[{"symbol":"A"}]}{"data":[{"symbol":"B"}]}');
+  assert.deepEqual(parsed.data, [{ symbol: 'A' }, { symbol: 'B' }]);
+  assert.equal(parsed.kotakResponseDocuments, 2);
+});
+
+test('rejects truncated or non-JSON trailing Kotak response content', async () => {
+  const { parseKotakJsonResponse } = await import('../src/kotakNeo.js');
+  assert.throws(() => parseKotakJsonResponse('{"data":[{"symbol":"A"}]}garbage'));
+  assert.throws(() => parseKotakJsonResponse('{"data":'));
+});
