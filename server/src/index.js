@@ -337,8 +337,10 @@ app.get('/api/signals', async (_req, res, next) => {
   try {
     const requestedUniverse = String(_req.query.universe || 'ALL').trim().toUpperCase();
     const allInstruments = getConfiguredInstruments();
-    const instruments = requestedUniverse === 'ALL' ? allInstruments : allInstruments.filter(item => requestedUniverse === 'CUSTOM' ? item.universe === 'CUSTOM' : item.universes.includes(requestedUniverse));
-    if (!instruments.length) return res.status(503).json({ error: requestedUniverse === 'ALL' ? 'Configure instruments from Kotak scrip master first.' : `No Kotak instruments are mapped to ${requestedUniverse}. Add universe membership to KOTAK_NEO_INSTRUMENTS.`, signals: [], provider: 'KOTAK_NEO' });
+    let instruments = requestedUniverse === 'ALL' ? allInstruments : allInstruments.filter(item => requestedUniverse === 'CUSTOM' ? item.universe === 'CUSTOM' : item.universes.includes(requestedUniverse));
+    const requestedSymbol = String(_req.query.symbol || '').trim().toUpperCase();
+    if (requestedSymbol) instruments = instruments.filter(item => item.symbol.toUpperCase() === requestedSymbol);
+    if (!instruments.length) return res.status(503).json({ error: requestedSymbol ? `Symbol ${requestedSymbol} is not configured in ${requestedUniverse}.` : requestedUniverse === 'ALL' ? 'Configure instruments from Kotak scrip master first.' : `No Kotak instruments are mapped to ${requestedUniverse}. Add universe membership to KOTAK_NEO_INSTRUMENTS.`, signals: [], provider: 'KOTAK_NEO' });
     const now = new Date();
     const toDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
     const from = new Date(now.getTime() - 20 * 86400000);
