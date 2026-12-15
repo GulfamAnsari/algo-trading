@@ -603,12 +603,8 @@ export default function App() {
               <td className="scanner-reason-cell">{reason}</td>
               <td>{row.scanStatus==='QUALIFIED'&&row.orderSide&&row.quote?.tradableForSignals&&row.stopLossReference!=null&&row.targetReference!=null?<button type="button" className={'scanner-order-btn '+(row.orderSide==='BUY'?'buy':'sell')} onClick={event=>{event.stopPropagation();setScannerOrder(row);setScannerOrderMessage('');}}>{row.orderSide} · PAPER</button>:'—'}</td>
             </tr>;
-          })}</tbody></table>
-        {row.ai.newsSentiment?.status || 'NOT RUN'}</span></div>}
-          </details>;
-        })}</div>}
-        </div>}
-        {!!scanRows.length && <div className="technical-engine-details">{scanRows.map(row => {
+          })}</tbody></table></div>}
+        {!!scanRows.length && selectedTechnicalSymbol && <div className="technical-engine-details technical-engine-inline">{scanRows.filter(row => row.symbol === selectedTechnicalSymbol).map(row => {
           const analysis = row.technicalAnalysis;
           const perfectV2Score = row.scanStatus === 'QUALIFIED' && Number(row.score) === 100;
           if (!analysis) return <details open key={row.symbol} className={'technical-engine-row' + (perfectV2Score ? ' v2-engine-perfect' : '')}><summary><b>{row.symbol}</b><span className="muted">Detailed analysis unavailable · {row.label || row.scanStatus}</span></summary><p>{(row.rejectionReasons || []).join(' ') || 'Insufficient validated candle history.'}</p></details>;
