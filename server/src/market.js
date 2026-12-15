@@ -11,7 +11,11 @@ export function getConfiguredInstruments() {
   }
   let imported = [];
   try {
-    const stored = JSON.parse(readFileSync(new URL('../data/universe-map.json', import.meta.url), 'utf8'));
+    const rawMap = readFileSync(new URL('../data/universe-map.json', import.meta.url), 'utf8');
+    let stored;
+    try { stored = JSON.parse(rawMap); } catch (error) {
+      throw new Error(`Local data file universe-map.json contains invalid JSON (${Buffer.byteLength(rawMap, 'utf8')} bytes): ${error.message}`);
+    }
     imported = Array.isArray(stored.instruments) ? stored.instruments : [];
   } catch (error) { if (error.code !== 'ENOENT') throw error; }
   const merged = new Map(imported.map(item => [String(item.symbol).trim().toUpperCase(), item]));
