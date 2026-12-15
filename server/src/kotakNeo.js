@@ -7,6 +7,55 @@ function requiredEnv(name) {
   if (!value) throw new Error(`Missing ${name}. Configure it in the server .env file.`);
   return value;
 }
+
+function parseKotakJsonResponse(text) {
+  if (!text) return {};
+  try { return JSON.parse(text); } catch (originalError) {
+    // Some Kotak market-data responses have been observed as adjacent JSON
+    // documents instead of one valid JSON envelope. Split only at complete
+    // top-level JSON boundaries; never silently discard trailing bytes.
+    const values = [];
+    let start = -1, depth = 0, inString = false, escaped = false;
+    for (let index = 0; index < text.length; index += 1) {
+      const char = text[index];
+      if (start < 0) {
+        if (/\s/.test(char)) continue;
+        if (char !== '{' && char !== '[') throw originalError;
+        start = index;
+        depth = 1;
+        continue;
+      }
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (char === '\\\\') escaped = true;
+        else if (char === '"') inString = false;
+        continue;
+      }
+      if (char === '"') inString = true;
+      else if (char === '{' || char === '[') depth += 1;
+      else if (char === '}' || char === ']') {
+        depth -= 1;
+        if (depth < 0) throw originalError;
+        if (depth === 0) {
+          values.push(JSON.parse(text.slice(start, index + 1)));
+          start = -1;
+        }
+      }
+    }
+    if (start >= 0 || inString || values.length < 2) throw originalError;
+    if (values.every(Array.isArray)) return values.flat();
+    if (values.every(value => value && typeof value === 'object' && !Array.isArray(value))) {
+      const dataValues = values.map(value => value.data);
+      if (dataValues.every(Array.isArray)) return { ...values[0], data: dataValues.flat(), kotakResponseDocuments: values.length };
+      if (dataValues.every(value => value && typeof value === 'object' && !Array.isArray(value))) {
+        return { ...values[0], data: Object.assign({}, ...dataValues), kotakResponseDocuments: values.length };
+      }
+      return { data: values, kotakResponseDocuments: values.length };
+    }
+    throw originalError;
+  }
+}
+
 async function apiRequest(url, options = {}) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12000);
@@ -14,7 +63,7 @@ async function apiRequest(url, options = {}) {
     const response = await fetch(url, { ...options, signal: controller.signal });
     const text = await response.text();
     let body;
-    try { body = text ? JSON.parse(text) : {}; } catch { throw new Error('Kotak Neo returned a non-JSON response.'); }
+    try { body = parseKotakJsonResponse(text); } catch (error) { throw new Error(`Kotak Neo returned an invalid JSON response (${text.length} bytes): ${error.message}`); }
     if (!response.ok) throw new Error(body?.message || body?.emsg || body?.fault?.message || `Kotak Neo API returned HTTP ${response.status}`);
     if (['error', 'ERROR'].includes(body?.status) || body?.stat === 'Not_Ok') {
       throw new Error(body.message || body.emsg || body.fault?.message || 'Kotak Neo API request failed');
