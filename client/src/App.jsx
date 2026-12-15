@@ -548,13 +548,14 @@ export default function App() {
           <div className="multi-timeframe-table-title"><b>Multi-timeframe stock comparison</b><span>One row per scanned stock · 5m entry · 15m confirmation · 1h context · Select a heading to sort</span></div>
           <table className="multi-timeframe-table"><thead><tr>
             {[
-              ['symbol','STOCK'],['scanStatus','STATUS'],['score','SCORE'],['side','SIDE'],['trend5m','5M ENTRY'],['trend15m','15M CONFIRM'],['trend1h','1H CONTEXT'],
+              ['symbol','STOCK'],['scanStatus','STATUS'],['score','SCORE'],['side','SIDE'],['ltp','LTP'],['changePercent','CHANGE %'],['trend5m','5M ENTRY'],['trend15m','15M CONFIRM'],['trend1h','1H CONTEXT'],
               ['ema5m','5M EMA 20/50'],['ema15m','15M EMA 20/50'],['ema1h','1H EMA 20/50'],['rsi','5M RSI'],['vwap','VWAP'],['macd','MACD HIST'],['adx','ADX / DI'],['volumeRatio','REL VOL'],
-              ['market','MARKET GATE'],['entryReference','ENTRY'],['stopLossReference','STOP'],['targetReference','TARGET'],['aiProbability','AI P(T>S)'],['news','NEWS'],['aiRegime','AI REGIME'],['anomaly','ANOMALY'],['reason','REJECTION / NOTES'],['action','ACTION']
+              ['market','MARKET GATE'],['entryQuality','ENTRY QUALITY'],['quoteQuality','QUOTE QUALITY'],['coreGates','CORE GATES'],['entryReference','ENTRY'],['stopLossReference','STOP'],['targetReference','TARGET'],['aiProbability','AI P(T>S)'],['news','NEWS'],['aiRegime','AI REGIME'],['anomaly','ANOMALY'],['reason','REJECTION / NOTES'],['action','ACTION']
             ].map(([key,label]) => <th key={key}>{['action','reason','market','news','aiRegime','anomaly'].includes(key)?label:<button type="button" className="runner-sort-heading" onClick={()=>setRunnerSort(current=>({key,direction:current.key===key&&current.direction==='asc'?'desc':'asc'}))}>{label}{runnerSort.key===key?(runnerSort.direction==='asc'?' ↑':' ↓'):' ↕'}</button>}</th>)}
           </tr></thead><tbody>{[...scanRows].sort((a,b)=>{
             const get=row=>{const f=row.technicalAnalysis?.timeframes||{};switch(runnerSort.key){
-              case 'symbol':return String(row.symbol||'');case 'scanStatus':return String(row.scanStatus||'');case 'score':return Number(row.score??-1);case 'side':return String(row.side||'');
+              case 'symbol':return String(row.symbol||'');case 'scanStatus':return String(row.scanStatus||'');case 'score':return Number(row.score??-1);case 'side':return String(row.side||'');case 'ltp':return Number(row.quote?.ltp??-Infinity);case 'changePercent':return Number(row.quote?.changePercent??-Infinity);
+              case 'entryQuality':return Number(row.qualification?.entryQualityScore??-Infinity);case 'quoteQuality':return String(row.qualification?.quoteQuality||'');case 'coreGates':return row.technicalAnalysis?.coreGatesPassed?1:0;
               case 'trend5m':return String(f['5m']?.trend||'');case 'trend15m':return String(f['15m']?.trend||'');case 'trend1h':return String(f['1h']?.trend||'');
               case 'ema5m':return Number(f['5m']?.ema20??-Infinity);case 'ema15m':return Number(f['15m']?.ema20??-Infinity);case 'ema1h':return Number(f['1h']?.ema20??-Infinity);
               case 'rsi':return Number(row.indicators?.rsi14??-Infinity);case 'vwap':return Number(row.indicators?.vwap??-Infinity);case 'macd':return Number(row.indicators?.macd?.histogram??-Infinity);
@@ -572,10 +573,12 @@ export default function App() {
               <td><span className={'scanner-status '+(row.scanStatus==='QUALIFIED'?'positive':row.scanStatus==='REJECTED'?'negative':'')}>{row.scanStatus||'—'}</span></td>
               <td><b className={Number(row.score)>=Number(tradingSettings.minSignalScore)?'positive':'muted'}>{row.dataError||row.scanStatus==='INSUFFICIENT_DATA'?'—':(row.score??0)+'/100'}</b></td>
               <td className={row.side==='LONG'?'positive':row.side==='SHORT'?'negative':''}>{row.side||'—'}</td>
+              <td>{row.quote?.ltp==null?'—':'₹'+money(row.quote.ltp)}</td><td className={Number(row.quote?.changePercent)>=0?'positive':'negative'}>{row.quote?.changePercent==null?'—':Number(row.quote.changePercent).toFixed(2)+'%'}</td>
               <td><span className={pill('5m')}>{trend('5m')}</span></td><td><span className={pill('15m')}>{trend('15m')}</span></td><td><span className={pill('1h')}>{trend('1h')}</span></td>
               <td>{fmt(f['5m']?.ema20)} / {fmt(f['5m']?.ema50)}</td><td>{fmt(f['15m']?.ema20)} / {fmt(f['15m']?.ema50)}</td><td>{fmt(f['1h']?.ema20)} / {fmt(f['1h']?.ema50)}</td>
               <td>{fmt(v.rsi14)}</td><td>{v.vwap==null?'—':money(v.vwap)}</td><td>{fmt(v.macd?.histogram)}</td><td>{fmt(v.adx14)} · {fmt(v.plusDI14)}/{fmt(v.minusDI14)}</td><td>{row.volumeRatio==null?'—':fmt(row.volumeRatio)+'×'}</td>
               <td><b className={row.marketRegimeAllowed===false||q.marketGatePassed===false?'negative':'positive'}>{row.marketRegime||'—'} · {row.marketRegimeAllowed===false||q.marketGatePassed===false?'BLOCKED':q.marketGatePassed?'PASS':'N/A'}</b></td>
+              <td>{q.entryQualityScore==null?'—':q.entryQualityScore+'/100'} · {q.entryQualityPassed?'PASS':'FAIL'}</td><td>{q.quoteQuality||row.quote?.dataQuality||'—'} · {q.quotePassed?'PASS':'FAIL'}</td><td className={a.coreGatesPassed?'positive':'negative'}>{a.coreGatesPassed?'ALL PASS':'BLOCKED / N/A'}</td>
               <td>{row.entryReference==null?'—':'₹'+money(row.entryReference)}</td><td>{row.stopLossReference==null?'—':'₹'+money(row.stopLossReference)}</td><td>{row.targetReference==null?'—':'₹'+money(row.targetReference)}</td>
               <td>{row.ai?.targetBeforeStopProbability==null?(row.ai?.probabilityStatus||'—'):(Number(row.ai.targetBeforeStopProbability)*100).toFixed(1)+'%'}</td>
               <td>{row.ai?.newsSentiment?.label||row.ai?.newsSentiment?.status||'—'}</td><td>{row.ai?.regime?.label||row.ai?.regime?.status||'—'}</td><td>{row.ai?.anomaly?.status?.startsWith('AVAILABLE')?(row.ai.anomaly.flag?'FLAGGED':'NORMAL'):(row.ai?.anomaly?.status||'—')}</td>
