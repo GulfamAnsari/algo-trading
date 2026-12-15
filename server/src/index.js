@@ -30,6 +30,17 @@ const parseCandleEpoch = value => {
   return Number.isFinite(epoch) ? epoch : null;
 };
 
+function readArrayPayload(value, filename) {
+  if (Array.isArray(value)) return value;
+  if (value && typeof value === 'object') {
+    for (const key of ['snapshots', 'audit', 'records', 'items', 'data']) {
+      if (Array.isArray(value[key])) return value[key];
+    }
+  }
+  if (value == null) return [];
+  throw new Error(`Local data file ${filename} must contain an array (or a supported array envelope); found ${typeof value}.`);
+}
+
 const loadHistoricalCandles = createHistoricalDataLoader({
   fetchCandles: getKotakHistorical,
   minIntervalMs: 1200,
@@ -503,10 +514,10 @@ app.get('/api/signals', async (_req, res, next) => {
         technicalAnalysis: item.technicalAnalysis, quoteQuality: item.quote?.dataQuality || null
       }))
     };
-    const snapshots = await readJson('technical-snapshots.json', []);
+    const snapshots = readArrayPayload(await readJson('technical-snapshots.json', []), 'technical-snapshots.json');
     snapshots.unshift(auditSnapshot);
     await writeJson('technical-snapshots.json', snapshots.slice(0, 250));
-    const audit = await readJson('signal-audit.json', []);
+    const audit = readArrayPayload(await readJson('signal-audit.json', []), 'signal-audit.json');
     for (const item of auditSnapshot.scanned) audit.unshift({ snapshotId: auditSnapshot.id, generatedAt, universe: requestedUniverse, ...item });
     await writeJson('signal-audit.json', audit.slice(0, 5000));
     res.json({ provider: 'KOTAK_NEO', universe: requestedUniverse, timeframe: '5min', timeframes: TECHNICAL_TIMEFRAMES, technicalEngine: { version: TECHNICAL_ENGINE_VERSION, mode: 'PAPER', minScore: minSignalScore }, marketRegime, generatedAt, quoteError, historicalData: loadHistoricalCandles.getStats(), counts: { total: scanned.length, qualified: scanned.filter(item => item.scanStatus === 'QUALIFIED').length, dataUnavailable: scanned.filter(item => item.scanStatus === 'DATA_UNAVAILABLE').length, insufficientData: scanned.filter(item => item.scanStatus === 'INSUFFICIENT_DATA').length, rejected: scanned.filter(item => item.scanStatus === 'REJECTED').length }, count: signals.filter(item => item.executable).length, scannedCount: scanned.length, scanned, signals: signals.filter(item => item.executable).sort((a,b) => b.score-a.score), rejected, failures });
@@ -516,7 +527,7 @@ app.get('/api/signals/history', async (req, res, next) => {
   try {
     const requested = Number(req.query.limit || 25);
     const limit = Number.isFinite(requested) ? Math.max(1, Math.min(100, Math.floor(requested))) : 25;
-    const snapshots = await readJson('technical-snapshots.json', []);
+    const snapshots = readArrayPayload(await readJson('technical-snapshots.json', []), 'technical-snapshots.json');
     res.json({ count: snapshots.length, snapshots: snapshots.slice(0, limit) });
   } catch (error) { next(error); }
 });
